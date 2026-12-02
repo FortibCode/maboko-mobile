@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
-import '../../../core/theme/maboko_theme.dart';
+
 import '../../../core/network/api.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/theme/maboko_theme.dart';
 import '../../../core/widgets/etats.dart';
-import '../../../core/widgets/choix_photo.dart'; // 👈 Nécessaire pour choisir une photo
+import '../../../core/widgets/choix_photo.dart';
+import '../../fil/data/fil_repository.dart';
+import '../../fil/models/publication.dart';
 
 class MesStoriesScreen extends StatefulWidget {
   const MesStoriesScreen({super.key});
@@ -13,9 +16,11 @@ class MesStoriesScreen extends StatefulWidget {
 }
 
 class _MesStoriesScreenState extends State<MesStoriesScreen> {
-  List<dynamic>? _stories;
+  static const _repository = FilRepository();
+
+  List<StoryItem>? _stories;
   String? _erreur;
-  bool _envoiEnCours = false; // Pour afficher le loader pendant l'envoi
+  bool _envoiEnCours = false;
 
   @override
   void initState() {
@@ -26,51 +31,51 @@ class _MesStoriesScreenState extends State<MesStoriesScreen> {
   Future<void> _charger() async {
     setState(() => _erreur = null);
     try {
-      // Adapte l'appel avec ton ApiClient ou Repository
+      // On récupère nos propres stories via l'endpoint dédié
       final reponse = await api.get('/stories/me');
-      setState(() => _stories = reponse['data']);
+      final liste = (reponse['data'] as List?) ?? [];
+
+      if (!mounted) return;
+      setState(() {
+        _stories = liste
+            .map((json) => StoryItem.depuisJson(json as Map<String, dynamic>))
+            .toList();
+      });
     } on ApiException catch (e) {
+      if (!mounted) return;
       setState(() => _erreur = e.message);
     }
   }
 
-  // 📸 FONCTION POUR PUBLIER UNE STORY
+  /// Publie une nouvelle story.
+  ///
+  /// [choisirPhoto] renvoie déjà une chaîne Base64 (`data:image/jpeg;base64,...`).
+  /// On la passe directement à l'API via [FilRepository.publierStory], qui
+  /// sait formater la requête (`media_url`). Aucun champ `type` n'est attendu
+  /// par le backend : il détecte le format tout seul.
   Future<void> _publierStory() async {
-    // Ouvre la galerie ou l'appareil photo
     final photo = await choisirPhoto(context);
     if (photo == null || !mounted) return;
 
     setState(() => _envoiEnCours = true);
 
     try {
-      // ⚠️ ÉTAPE IMPORTANTE : Upload de l'image
-      // Si `choisirPhoto` te renvoie un fichier (XFile), il faut d'abord l'envoyer
-      // sur ton serveur pour obtenir une URL. 
-      // Si tu as un service comme ProfilRepository().enregistrerPhoto(photo), utilise-le.
-      
-      // Ici, je simule que `photo` est déjà une URL (à adapter selon ton code !)
-      final String urlImage = photo.toString(); 
+      await _repository.publierStory(media: photo);
 
-      // Envoi de l'URL à l'API Stories
-      await api.post('/stories', corps: {
-        'media_url': urlImage,
-        'type': 'image',
-      });
-
-      await _charger(); // Recharge la liste pour afficher la nouvelle story
+      await _charger();
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Story publiée ! Elle disparaîtra dans 2 heures.'),
+          content: Text('Story publiée ! Elle disparaîtra dans 24 heures.'),
           backgroundColor: MabokoCouleurs.succes,
         ),
       );
-    } catch (e) {
+    } on ApiException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Erreur lors de la publication : $e'),
+          content: Text('Erreur : ${e.message}'),
           backgroundColor: MabokoCouleurs.danger,
         ),
       );
@@ -83,14 +88,21 @@ class _MesStoriesScreenState extends State<MesStoriesScreen> {
     try {
       await api.delete('/stories/$id');
       await _charger();
+
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Story supprimée'), backgroundColor: MabokoCouleurs.succes),
+        const SnackBar(
+          content: Text('Story supprimée.'),
+          backgroundColor: MabokoCouleurs.succes,
+        ),
       );
-    } catch (e) {
+    } on ApiException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Erreur lors de la suppression'), backgroundColor: MabokoCouleurs.danger),
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: MabokoCouleurs.danger,
+        ),
       );
     }
   }
@@ -98,19 +110,19 @@ class _MesStoriesScreenState extends State<MesStoriesScreen> {
   void _voirVues(int storyId) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => StoryVuesScreen(storyId: storyId)),
+      MaterialPageRoute(builder: (_) => StoryVuesScreen(storyId: storyId)),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: context.fondMaboko,
       appBar: AppBar(
         title: const Text('Mes stories'),
         backgroundColor: MabokoCouleurs.secondaire,
         foregroundColor: Colors.white,
       ),
-      // 🚀 BOUTON FLOTTANT POUR AJOUTER UNE STORY
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _envoiEnCours ? null : _publierStory,
         backgroundColor: MabokoCouleurs.secondaire,
@@ -122,7 +134,7 @@ class _MesStoriesScreenState extends State<MesStoriesScreen> {
               )
             : const Icon(Icons.add_a_photo, color: Colors.white),
         label: Text(
-          _envoiEnCours ? 'Publication...' : 'Publier',
+          _envoiEnCours ? 'Publication…' : 'Publier',
           style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
       ),
@@ -134,11 +146,14 @@ class _MesStoriesScreenState extends State<MesStoriesScreen> {
                   ? const EtatVide(
                       icone: Icons.auto_stories_outlined,
                       titre: 'Aucune story active',
-                      message: 'Clique sur le bouton "Publier" en bas à droite pour ajouter ta première story. Elle durera 2 heures.',
+                      message:
+                          'Clique sur « Publier » en bas à droite pour ajouter '
+                          'ta première story. Elle sera visible 24 h.',
                     )
                   : GridView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 80), // Marge en bas pour le bouton
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: 2,
                         crossAxisSpacing: 12,
                         mainAxisSpacing: 12,
@@ -147,48 +162,56 @@ class _MesStoriesScreenState extends State<MesStoriesScreen> {
                       itemCount: _stories!.length,
                       itemBuilder: (context, index) {
                         final story = _stories![index];
+
                         return GestureDetector(
-                          onTap: () => _voirVues(story['id']),
+                          onTap: () => _voirVues(story.id),
                           child: Container(
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(14),
-                              color: Colors.grey.shade300,
-                              image: story['media_url'] != null
+                              color: context.teinteMaboko,
+                              image: story.mediaUrl.isNotEmpty
                                   ? DecorationImage(
-                                      image: NetworkImage(story['media_url']),
+                                      image: NetworkImage(story.mediaUrl),
                                       fit: BoxFit.cover,
                                     )
                                   : null,
                             ),
                             child: Stack(
                               children: [
+                                // Bouton de suppression
                                 Positioned(
                                   top: 6,
                                   right: 6,
                                   child: IconButton(
-                                    icon: const Icon(Icons.delete, color: Colors.white),
+                                    icon: const Icon(Icons.delete,
+                                        color: Colors.white),
                                     style: IconButton.styleFrom(
                                       backgroundColor: Colors.black45,
                                     ),
-                                    onPressed: () => _supprimerStory(story['id']),
+                                    onPressed: () => _supprimerStory(story.id),
                                   ),
                                 ),
+                                // Badge « Vues » en bas
                                 Positioned(
                                   bottom: 8,
                                   left: 8,
+                                  right: 8,
                                   child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 4),
                                     decoration: BoxDecoration(
                                       color: Colors.black54,
                                       borderRadius: BorderRadius.circular(12),
                                     ),
-                                    child: Row(
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        const Icon(Icons.remove_red_eye, color: Colors.white, size: 14),
-                                        const SizedBox(width: 4),
+                                        Icon(Icons.remove_red_eye,
+                                            color: Colors.white, size: 14),
+                                        SizedBox(width: 4),
                                         Text(
-                                          '${story['vues_count'] ?? 0}',
-                                          style: const TextStyle(
+                                          'Vues',
+                                          style: TextStyle(
                                             color: Colors.white,
                                             fontSize: 12,
                                             fontWeight: FontWeight.bold,
@@ -208,10 +231,11 @@ class _MesStoriesScreenState extends State<MesStoriesScreen> {
   }
 }
 
-// --- L'écran des vues ---
+/// Écran listant les personnes ayant vu une story.
 class StoryVuesScreen extends StatefulWidget {
-  final int storyId;
   const StoryVuesScreen({super.key, required this.storyId});
+
+  final int storyId;
 
   @override
   State<StoryVuesScreen> createState() => _StoryVuesScreenState();
@@ -230,8 +254,10 @@ class _StoryVuesScreenState extends State<StoryVuesScreen> {
   Future<void> _charger() async {
     try {
       final reponse = await api.get('/stories/${widget.storyId}/vues');
+      if (!mounted) return;
       setState(() => _vues = reponse['data']);
     } on ApiException catch (e) {
+      if (!mounted) return;
       setState(() => _erreur = e.message);
     }
   }
@@ -239,6 +265,7 @@ class _StoryVuesScreenState extends State<StoryVuesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: context.fondMaboko,
       appBar: AppBar(
         title: const Text('Vues de la story'),
         backgroundColor: MabokoCouleurs.secondaire,
@@ -249,21 +276,35 @@ class _StoryVuesScreenState extends State<StoryVuesScreen> {
           : _vues == null
               ? const ChargementEnCours()
               : _vues!.isEmpty
-                  ? const EtatVide(icone: Icons.visibility_off_outlined, titre: 'Aucune vue', message: 'Personne n\'a encore vu cette story.')
+                  ? const EtatVide(
+                      icone: Icons.visibility_off_outlined,
+                      titre: 'Aucune vue',
+                      message: 'Personne n’a encore vu cette story.',
+                    )
                   : ListView.separated(
                       itemCount: _vues!.length,
                       separatorBuilder: (_, __) => const Divider(height: 1),
                       itemBuilder: (context, index) {
                         final vue = _vues![index];
+                        final avatarUrl = vue['avatarUrl'] as String?;
+
                         return ListTile(
                           leading: CircleAvatar(
-                            backgroundImage: vue['avatarUrl'] != null
-                                ? NetworkImage(vue['avatarUrl'])
+                            backgroundColor:
+                                MabokoCouleurs.secondaire.withValues(alpha: 0.12),
+                            backgroundImage: avatarUrl?.isNotEmpty == true
+                                ? NetworkImage(avatarUrl!)
                                 : null,
-                            child: vue['avatarUrl'] == null ? const Icon(Icons.person) : null,
+                            child: avatarUrl?.isNotEmpty == true
+                                ? null
+                                : const Icon(Icons.person,
+                                    color: MabokoCouleurs.secondaire),
                           ),
-                          title: Text('${vue['prenom']} ${vue['nom']}'.trim()),
-                          trailing: const Icon(Icons.remove_red_eye, size: 16, color: Colors.grey),
+                          title: Text(
+                            '${vue['prenom'] ?? ''} ${vue['nom'] ?? ''}'.trim(),
+                          ),
+                          trailing: const Icon(Icons.remove_red_eye,
+                              size: 16, color: Colors.grey),
                         );
                       },
                     ),

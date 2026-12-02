@@ -61,6 +61,9 @@ class Course {
     required this.id,
     required this.statut,
     required this.typeVehicule,
+    this.courseParentId,
+    this.estSuiteDeCourse = false,
+    this.heureSouhaitee,
     this.distancePriseEnChargeKm,
     required this.depart,
     required this.arrivee,
@@ -79,6 +82,9 @@ class Course {
   });
 
   final int id;
+  final int? courseParentId;
+  final bool estSuiteDeCourse;
+  final DateTime? heureSouhaitee;
   final String statut;
   final String typeVehicule;
 
@@ -124,6 +130,26 @@ class Course {
 
   bool get clientABord => statut == 'prise_en_charge';
 
+  double get prixAffiche => prixChauffeur ?? prixClient ?? tarifFinal ?? tarifEstime;
+
+  String? get heureFormatee {
+    final h = heureSouhaitee?.toLocal();
+    if (h == null) return null;
+    final maintenant = DateTime.now();
+    final hh = h.hour.toString().padLeft(2, '0');
+    final mm = h.minute.toString().padLeft(2, '0');
+    if (h.year == maintenant.year && h.month == maintenant.month && h.day == maintenant.day) {
+      return 'Aujourd’hui à $hh:$mm';
+    }
+    final demain = maintenant.add(const Duration(days: 1));
+    if (h.year == demain.year && h.month == demain.month && h.day == demain.day) {
+      return 'Demain à $hh:$mm';
+    }
+    final dd = h.day.toString().padLeft(2, '0');
+    final mo = h.month.toString().padLeft(2, '0');
+    return '$dd/$mo à $hh:$mm';
+  }
+
   /// Code à 4 chiffres que le client communique au chauffeur en fin de course.
   ///
   /// Simulation : dérivé de façon déterministe de l'identifiant de course,
@@ -139,6 +165,9 @@ class Course {
 
     return Course(
       id: json['id'] as int,
+      courseParentId: json['courseParentId'] as int?,
+      estSuiteDeCourse: json['estSuiteDeCourse'] as bool? ?? (json['courseParentId'] != null),
+      heureSouhaitee: DateTime.tryParse(json['heureSouhaitee'] as String? ?? ''),
       statut: json['statut'] as String,
       typeVehicule: json['typeVehicule'] as String? ?? 'moto',
       distancePriseEnChargeKm: (json['distancePriseEnChargeKm'] as num?)?.toDouble(),

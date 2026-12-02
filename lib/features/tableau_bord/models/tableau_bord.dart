@@ -24,9 +24,6 @@ class Compteurs {
 }
 
 /// Tableau de bord du compte connecté (§5.1.10 et §5.2.1).
-///
-/// Un seul modèle pour les deux rôles : l'API renvoie la forme adaptée,
-/// les champs sans objet restent à leur valeur par défaut.
 class TableauBord {
   const TableauBord({
     required this.role,
@@ -58,8 +55,6 @@ class TableauBord {
   // Artisan
   final double revenusTotal;
   final double revenusMois;
-
-  /// Douze mois glissants, pour le suivi graphique (§5.2.4).
   final List<({String mois, double total})> revenusParMois;
   final double noteMoyenne;
   final int nbAvis;
@@ -87,7 +82,6 @@ class TableauBord {
       revenusTotal: (revenus?['total'] as num?)?.toDouble() ?? 0,
       revenusParMois: ((revenus?['parMois'] as List?) ?? []).map((m) {
         final entree = m as Map<String, dynamic>;
-
         return (
           mois: entree['mois'] as String? ?? '',
           total: (entree['total'] as num?)?.toDouble() ?? 0,

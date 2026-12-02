@@ -37,6 +37,8 @@ class CourseRepository {
     required double arriveeLat,
     required double arriveeLng,
     required String typeVehicule,
+    required double prixClient,
+    DateTime? heureSouhaitee,
   }) async {
     final reponse = await api.post('/courses', corps: {
       'lieu_depart': lieuDepart,
@@ -46,11 +48,42 @@ class CourseRepository {
       'arrivee_latitude': arriveeLat,
       'arrivee_longitude': arriveeLng,
       'type_vehicule': typeVehicule,
+      'prix_client': prixClient,
+      if (heureSouhaitee != null) 'heure_souhaitee': heureSouhaitee.toIso8601String(),
     });
 
     return (
       course: Course.depuisJson(reponse['course'] as Map<String, dynamic>),
       chauffeursContactes: reponse['chauffeursContactes'] as int? ?? 0,
+    );
+  }
+
+  /// Ajoute une course sur la même course avec le même chauffeur et un nouveau prix.
+  Future<({Course course, String message})> continuer({
+    required int courseId,
+    required String lieuArrivee,
+    required double arriveeLat,
+    required double arriveeLng,
+    required double prixClient,
+    String? lieuDepart,
+    double? departLat,
+    double? departLng,
+    DateTime? heureSouhaitee,
+  }) async {
+    final reponse = await api.post('/courses/$courseId/continuer', corps: {
+      if (lieuDepart != null && lieuDepart.isNotEmpty) 'lieu_depart': lieuDepart,
+      'lieu_arrivee': lieuArrivee,
+      if (departLat != null) 'depart_latitude': departLat,
+      if (departLng != null) 'depart_longitude': departLng,
+      'arrivee_latitude': arriveeLat,
+      'arrivee_longitude': arriveeLng,
+      'prix_client': prixClient,
+      if (heureSouhaitee != null) 'heure_souhaitee': heureSouhaitee.toIso8601String(),
+    });
+
+    return (
+      course: Course.depuisJson(reponse['course'] as Map<String, dynamic>),
+      message: reponse['message'] as String? ?? 'Suite de course envoyée au chauffeur.',
     );
   }
 

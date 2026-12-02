@@ -1,20 +1,69 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/network/api_exception.dart';
 import '../../../core/theme/maboko_theme.dart';
 import '../../../core/widgets/etats.dart';
+import '../data/artisan_repository.dart';
 import '../models/artisan.dart';
 import 'artisan_profile_screen.dart';
 import '../../../core/widgets/carte_pressable.dart';
 
 /// Ligne de résultat de recherche : ce qu'un client voit avant d'ouvrir
 /// la fiche complète.
-class CarteArtisan extends StatelessWidget {
+class CarteArtisan extends StatefulWidget {
   const CarteArtisan({super.key, required this.artisan});
 
   final Artisan artisan;
 
   @override
+  State<CarteArtisan> createState() => _CarteArtisanState();
+}
+
+class _CarteArtisanState extends State<CarteArtisan> {
+  static const _depot = ArtisanRepository();
+
+  late bool _estFavori = widget.artisan.estFavori;
+
+  @override
+  void didUpdateWidget(covariant CarteArtisan oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.artisan.id != widget.artisan.id ||
+        oldWidget.artisan.estFavori != widget.artisan.estFavori) {
+      _estFavori = widget.artisan.estFavori;
+    }
+  }
+
+  Future<void> _basculerFavori() async {
+    final avant = _estFavori;
+    setState(() => _estFavori = !avant);
+
+    try {
+      final etat = await _depot.basculerFavori(widget.artisan.id);
+      if (!mounted) return;
+      setState(() => _estFavori = etat);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            etat
+                ? '${widget.artisan.nomComplet} ajouté à vos artisans de confiance.'
+                : '${widget.artisan.nomComplet} retiré de vos artisans de confiance.',
+          ),
+          backgroundColor: MabokoCouleurs.secondaire,
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _estFavori = avant);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message), backgroundColor: MabokoCouleurs.danger),
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final artisan = widget.artisan;
+
     return CartePressable(
       echelle: 0.985,
       onTap: () => Navigator.push(
@@ -116,6 +165,15 @@ class CarteArtisan extends StatelessWidget {
                                 ),
                               ),
                             ),
+                          const SizedBox(width: 6),
+                          GestureDetector(
+                            onTap: _basculerFavori,
+                            child: Icon(
+                              _estFavori ? Icons.favorite : Icons.favorite_border,
+                              size: 20,
+                              color: _estFavori ? Colors.red : context.texteSecondaireMaboko,
+                            ),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 2),

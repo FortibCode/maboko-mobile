@@ -4,6 +4,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/theme/maboko_theme.dart';
 import '../../../core/widgets/etats.dart';
 import '../../artisans/ui/fiche_artisan_screen.dart';
+import '../../artisans/ui/avis_recus_screen.dart';
 import '../../demandes/models/demande.dart';
 import '../../demandes/ui/demande_detail_screen.dart';
 import '../../demandes/ui/demandes_screen.dart';
@@ -12,18 +13,11 @@ import '../data/tableau_bord_repository.dart';
 import '../models/tableau_bord.dart';
 import 'graphique_revenus.dart';
 
-/// Tableau de bord artisan (§5.2.1) : missions reçues, en cours et terminées,
-/// revenus cumulés, puis la liste des dernières demandes à traiter.
-///
-/// Remplace l'écran « Mon Business », dont tous les chiffres étaient lus
-/// dans le stockage local du téléphone et n'existaient donc que là.
+/// Tableau de bord artisan enrichi (§5.2.1) : missions, revenus, réputation,
+/// avis reçus et badges.
 class TableauBordArtisanScreen extends StatefulWidget {
   const TableauBordArtisanScreen({super.key, this.enTete});
 
-  /// Barre posée au-dessus du contenu quand l'écran sert d'onglet d'accueil.
-  ///
-  /// Dans ce cas il n'a pas de barre de titre à lui : celle de la coquille
-  /// suffit, et deux barres empilées mangeraient un tiers de l'écran.
   final Widget? enTete;
 
   @override
@@ -99,8 +93,6 @@ class _TableauBordArtisanScreenState extends State<TableauBordArtisanScreen> {
     final bord = _bord!;
 
     if (bord.ficheManquante) {
-      // Sans bouton, cet ecran etait une impasse : le message demandait de
-      // completer la fiche sans offrir le moindre moyen de le faire.
       return EtatVide(
         icone: Icons.badge_outlined,
         titre: 'Votre fiche artisan est incomplète',
@@ -132,25 +124,29 @@ class _TableauBordArtisanScreenState extends State<TableauBordArtisanScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         children: [
+          // 👇 BLOC REVENUS & PERFORMANCE 👇
           _carteRevenus(bord),
           const SizedBox(height: 12),
           _banniereBooster(),
           const SizedBox(height: 16),
 
-          // Suivi graphique des revenus mensuels (§5.2.4). Le cahier le
-          // demande explicitement ; seuls le total et le mois courant
-          // etaient affiches jusqu'ici.
+          // 👇 BLOC AVIS & RÉPUTATION 👇
+          _blocAvis(bord),
+          const SizedBox(height: 16),
+
+          // 👇 BLOC COMPTEURS MISSIONS 👇
+          _compteursMissions(bord),
+          const SizedBox(height: 16),
+
+          // 👇 BLOC GRAPHIQUE REVENUS 👇
           _bloc(
             titre: 'Revenus des 12 derniers mois',
             enfant: GraphiqueRevenus(serie: bord.revenusParMois),
           ),
           const SizedBox(height: 16),
 
-          _compteursMissions(bord),
-          const SizedBox(height: 16),
-          _reputation(bord),
+          // 👇 BLOC BADGES 👇
           if (bord.badges.isNotEmpty) ...[
-            const SizedBox(height: 16),
             _bloc(
               titre: 'Mes badges',
               enfant: Wrap(
@@ -184,8 +180,10 @@ class _TableauBordArtisanScreenState extends State<TableauBordArtisanScreen> {
                     .toList(),
               ),
             ),
+            const SizedBox(height: 16),
           ],
-          const SizedBox(height: 16),
+
+          // 👇 BLOC DEMANDES À TRAITER 👇
           _demandesATraiter(bord),
         ],
       ),
@@ -246,6 +244,38 @@ class _TableauBordArtisanScreenState extends State<TableauBordArtisanScreen> {
     );
   }
 
+  // 👇 NOUVEAU WIDGET : Bloc Avis et Réputation 👇
+  Widget _blocAvis(TableauBord bord) {
+    return _bloc(
+      titre: 'Avis et Réputation',
+      action: TextButton(
+        onPressed: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const AvisRecusScreen()),
+          );
+        },
+        child: const Text('Voir tout', style: TextStyle(color: MabokoCouleurs.secondaire)),
+      ),
+      enfant: Row(
+        children: [
+          Etoiles(note: bord.noteMoyenne, taille: 22),
+          const SizedBox(width: 10),
+          Text(
+            bord.nbAvis == 0 ? 'Aucun avis' : bord.noteMoyenne.toStringAsFixed(1),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(width: 6),
+          if (bord.nbAvis > 0)
+            Text(
+              'sur ${bord.nbAvis} avis',
+              style: TextStyle(fontSize: 13, color: context.texteSecondaireMaboko),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _compteursMissions(TableauBord bord) {
     return Row(
       children: [
@@ -278,28 +308,6 @@ class _TableauBordArtisanScreenState extends State<TableauBordArtisanScreen> {
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 11.5, color: context.texteSecondaireMaboko),
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _reputation(TableauBord bord) {
-    return _bloc(
-      titre: 'Ma réputation',
-      enfant: Row(
-        children: [
-          Etoiles(note: bord.noteMoyenne, taille: 20),
-          const SizedBox(width: 10),
-          Text(
-            bord.nbAvis == 0 ? 'Pas encore d’avis' : bord.noteMoyenne.toStringAsFixed(1),
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(width: 6),
-          if (bord.nbAvis > 0)
-            Text(
-              'sur ${bord.nbAvis} avis',
-              style: TextStyle(fontSize: 12.5, color: context.texteSecondaireMaboko),
-            ),
         ],
       ),
     );

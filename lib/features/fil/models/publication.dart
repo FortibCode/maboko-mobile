@@ -3,22 +3,31 @@ class AuteurPublication {
   const AuteurPublication({
     required this.id,
     required this.nomComplet,
+    this.artisanId,
+    this.role,
     this.avatarUrl,
     this.metier,
+    this.matricule, // 👈 Ajout du matricule
   });
 
   final int id;
+  final int? artisanId;
+  final String? role;
   final String nomComplet;
   final String? avatarUrl;
   final String? metier;
+  final String? matricule; // 👈 Ajout du matricule
 
   factory AuteurPublication.depuisJson(Map<String, dynamic>? json) => AuteurPublication(
         id: json?['id'] as int? ?? 0,
+        artisanId: json?['artisanId'] as int?,
+        role: json?['role'] as String?,
         nomComplet: (json?['nomComplet'] as String?)?.trim().isNotEmpty == true
             ? json!['nomComplet'] as String
-            : 'Artisan Maboko',
+            : 'Utilisateur Maboko',
         avatarUrl: json?['avatarUrl'] as String?,
         metier: json?['metier'] as String?,
+        matricule: json?['matricule'] as String?,
       );
 }
 
@@ -32,6 +41,7 @@ class Publication {
     this.likesCount = 0,
     this.commentsCount = 0,
     this.isLiked = false,
+    this.isSaved = false,
     this.publieLe,
   });
 
@@ -40,11 +50,12 @@ class Publication {
   final List<String> medias;
   final String description;
 
-  // Mutables : le like et le commentaire se répercutent immédiatement à
-  // l'écran, sans recharger tout le fil.
+  // Mutables : le like, le commentaire et l'enregistrement se répercutent
+  // immédiatement à l'écran, sans recharger tout le fil.
   int likesCount;
   int commentsCount;
   bool isLiked;
+  bool isSaved;
 
   final DateTime? publieLe;
 
@@ -61,6 +72,7 @@ class Publication {
         likesCount: json['likesCount'] as int? ?? 0,
         commentsCount: json['commentsCount'] as int? ?? 0,
         isLiked: json['isLiked'] as bool? ?? false,
+        isSaved: json['isSaved'] as bool? ?? false,
         publieLe: DateTime.tryParse(json['publieLe'] as String? ?? ''),
       );
 }

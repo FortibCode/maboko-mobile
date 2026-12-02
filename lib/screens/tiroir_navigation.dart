@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../core/theme/maboko_theme.dart';
 import '../core/widgets/photo_profil.dart';
 import '../features/artisans/ui/favoris_screen.dart';
-import '../features/artisans/ui/fiche_artisan_screen.dart';
 import '../features/compte/data/profil_repository.dart';
 import '../features/compte/ui/modifier_profil_screen.dart';
 import '../features/compte/ui/moyens_paiement_screen.dart';
@@ -79,8 +78,7 @@ class TiroirNavigation extends StatelessWidget {
                         const TableauBordArtisanScreen()),
                     _lien(context, Icons.photo_library_outlined, 'Mon portfolio',
                         const PortfolioScreen()),
-                    _lien(context, Icons.handyman_outlined, 'Mes métiers et ma zone',
-                        const FicheArtisanScreen(modification: true)),
+                    // Supprimé : 'Mes métiers et ma zone'
                   ],
 
                   const Divider(height: 20, indent: 16, endIndent: 16),
