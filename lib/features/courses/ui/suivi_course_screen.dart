@@ -14,6 +14,7 @@ import '../../../services/notification_service.dart';
 import '../data/course_repository.dart';
 import '../models/course.dart';
 import 'widgets_carte.dart';
+import 'reservation_course_screen.dart';
 
 /// Suivi d'une course côté client : recherche d'un chauffeur, négociation de tarif,
 /// puis position du véhicule sur la carte jusqu'à la dépose.
@@ -445,6 +446,29 @@ class _SuiviCourseScreenState extends State<SuiviCourseScreen> {
             _ficheChauffeur(course.chauffeur!),
           ],
           const SizedBox(height: 16),
+          // Double course : repartir avec le même chauffeur, nouveau prix.
+          if (course.chauffeur != null && (course.clientABord || course.statut == 'terminee')) ...[
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: OutlinedButton.icon(
+                onPressed: _actionEnCours
+                    ? null
+                    : () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => ReservationCourseScreen(suiteDe: course)),
+                        ),
+                icon: const Icon(Icons.add_road_rounded),
+                label: const Text('Continuer avec ce chauffeur', style: TextStyle(fontWeight: FontWeight.bold)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: MabokoCouleurs.secondaire,
+                  side: const BorderSide(color: MabokoCouleurs.secondaire),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
           if (!course.estCloturee && !course.clientABord)
             SizedBox(
               width: double.infinity,

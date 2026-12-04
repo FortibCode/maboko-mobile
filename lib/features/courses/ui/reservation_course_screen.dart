@@ -8,6 +8,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/theme/maboko_theme.dart';
 import '../../../core/widgets/etats.dart';
 import '../data/course_repository.dart';
+import '../models/course.dart';
 import 'suivi_course_screen.dart';
 import 'widgets_carte.dart';
 
@@ -17,7 +18,11 @@ import 'widgets_carte.dart';
 /// - heure de la course (maintenant ou heure choisie)
 /// - prix libre choisi et publié par le client (plus de calcul automatique).
 class ReservationCourseScreen extends StatefulWidget {
-  const ReservationCourseScreen({super.key});
+  const ReservationCourseScreen({super.key, this.suiteDe});
+
+  /// Double course : la nouvelle course part de l'arrivée de celle-ci, avec
+  /// le même chauffeur et un nouveau prix proposé par le client.
+  final Course? suiteDe;
 
   @override
   State<ReservationCourseScreen> createState() => _ReservationCourseScreenState();
@@ -43,10 +48,26 @@ class _ReservationCourseScreenState extends State<ReservationCourseScreen> {
   bool _reservationEnCours = false;
   String? _messageLocalisation;
 
+  bool get _estSuite => widget.suiteDe != null;
+
   @override
   void initState() {
     super.initState();
-    _localiser();
+
+    final suite = widget.suiteDe;
+    if (suite != null) {
+      // Le départ est l'arrivée de la course en cours : rien à localiser.
+      _depart = LatLng(suite.arrivee.latitude, suite.arrivee.longitude);
+      _adresseDepart.text = suite.arrivee.adresse.isEmpty ? 'Fin de la course précédente' : suite.arrivee.adresse;
+      _typeVehicule = suite.typeVehicule;
+      _localisationEnCours = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _controleurCarte.move(_depart!, 14);
+      });
+    } else {
+      _localiser();
+    }
+
     _prixCtrl.addListener(() {
       if (mounted) setState(() {});
     });
@@ -148,6 +169,8 @@ class _ReservationCourseScreenState extends State<ReservationCourseScreen> {
 
     setState(() => _reservationEnCours = true);
 
+    if (_estSuite) return _proposerSuite(prix);
+
     try {
       final resultat = await _repository.reserver(
         lieuDepart: _adresseDepart.text.trim().isEmpty ? 'Ma position' : _adresseDepart.text.trim(),
@@ -182,6 +205,35 @@ class _ReservationCourseScreenState extends State<ReservationCourseScreen> {
     }
   }
 
+  /// Double course : même chauffeur, nouveau trajet, nouveau prix.
+  Future<void> _proposerSuite(double prix) async {
+    try {
+      final resultat = await _repository.continuer(
+        courseId: widget.suiteDe!.id,
+        lieuDepart: _adresseDepart.text.trim(),
+        departLat: _depart!.latitude,
+        departLng: _depart!.longitude,
+        lieuArrivee: _adresseArrivee.text.trim().isEmpty ? 'Destination' : _adresseArrivee.text.trim(),
+        arriveeLat: _arrivee!.latitude,
+        arriveeLng: _arrivee!.longitude,
+        prixClient: prix,
+        heureSouhaitee: _heureSouhaitee,
+      );
+      if (!mounted) return;
+      setState(() => _reservationEnCours = false);
+      _informer(resultat.message, MabokoCouleurs.succes);
+
+      await Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => SuiviCourseScreen(courseId: resultat.course.id)),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _reservationEnCours = false);
+      _informer(e.message, MabokoCouleurs.danger);
+    }
+  }
+
   void _informer(String message, Color couleur) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), backgroundColor: couleur),
@@ -193,7 +245,7 @@ class _ReservationCourseScreenState extends State<ReservationCourseScreen> {
     return Scaffold(
       backgroundColor: context.fondMaboko,
       appBar: AppBar(
-        title: const Text('Allô Chauffeur'),
+        title: Text(_estSuite ? 'Continuer avec ce chauffeur' : 'Allô Chauffeur'),
         backgroundColor: MabokoCouleurs.secondaire,
         foregroundColor: Colors.white,
         elevation: 0,
@@ -362,13 +414,21 @@ class _ReservationCourseScreenState extends State<ReservationCourseScreen> {
               ],
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(child: _choixVehicule('moto', 'Moto', Icons.two_wheeler)),
-                const SizedBox(width: 10),
-                Expanded(child: _choixVehicule('voiture', 'Voiture', Icons.directions_car)),
-              ],
-            ),
+            // Double course : même chauffeur, donc même véhicule.
+            if (!_estSuite)
+              Row(
+                children: [
+                  Expanded(child: _choixVehicule('moto', 'Moto', Icons.two_wheeler)),
+                  const SizedBox(width: 10),
+                  Expanded(child: _choixVehicule('voiture', 'Voiture', Icons.directions_car)),
+                ],
+              )
+            else
+              Text(
+                'Même chauffeur, même véhicule. Touchez la carte pour la nouvelle destination '
+                'et proposez votre prix.',
+                style: TextStyle(fontSize: 12.5, color: context.texteSecondaireMaboko),
+              ),
             const SizedBox(height: 14),
             SizedBox(
               height: 52,
@@ -383,7 +443,9 @@ class _ReservationCourseScreenState extends State<ReservationCourseScreen> {
                       )
                     : const Icon(Icons.local_taxi_rounded),
                 label: Text(
-                  _reservationEnCours ? 'Publication…' : 'Publier la course',
+                  _reservationEnCours
+                      ? 'Publication…'
+                      : (_estSuite ? 'Proposer la suite au chauffeur' : 'Publier la course'),
                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(

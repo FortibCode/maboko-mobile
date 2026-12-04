@@ -43,6 +43,7 @@ class Publication {
     this.commentsCount = 0,
     this.isLiked = false,
     this.isSaved = false,
+    this.auteurEnConfiance = false,
     this.publieLe,
   });
 
@@ -64,6 +65,9 @@ class Publication {
   bool isLiked;
   bool isSaved;
 
+  /// L'auteur est dans « Mes artisans de confiance » du lecteur.
+  bool auteurEnConfiance;
+
   final DateTime? publieLe;
 
   String? get premierMedia => medias.isEmpty ? null : medias.first;
@@ -81,6 +85,7 @@ class Publication {
         commentsCount: json['commentsCount'] as int? ?? 0,
         isLiked: json['isLiked'] as bool? ?? false,
         isSaved: json['isSaved'] as bool? ?? false,
+        auteurEnConfiance: json['auteurEnConfiance'] as bool? ?? false,
         publieLe: DateTime.tryParse(json['publieLe'] as String? ?? ''),
       );
 }

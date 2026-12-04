@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/cache/cache_local.dart';
 import '../../../core/network/api_exception.dart';
@@ -150,6 +151,7 @@ class _FilScreenState extends State<FilScreen> {
                 'commentsCount': p.commentsCount,
                 'isLiked': p.isLiked,
                 'isSaved': p.isSaved,
+                'auteurEnConfiance': p.auteurEnConfiance,
                 'publieLe': p.publieLe?.toIso8601String(),
               })
           .toList(),
@@ -253,6 +255,72 @@ class _FilScreenState extends State<FilScreen> {
     }
   }
 
+  /// Ajoute l'auteur à « Mes artisans de confiance » (ou l'en retire).
+  /// Toutes ses publications du fil suivent le nouvel état.
+  Future<void> _basculerConfiance(Publication publication) async {
+    final artisanId = publication.auteur.artisanId;
+    if (artisanId == null) return;
+
+    void appliquer(bool valeur) {
+      for (final p in _publications) {
+        if (p.auteur.artisanId == artisanId) p.auteurEnConfiance = valeur;
+      }
+    }
+
+    final avant = publication.auteurEnConfiance;
+    setState(() => appliquer(!avant));
+
+    try {
+      final favori = await _repository.basculerConfiance(artisanId);
+      if (!mounted) return;
+      setState(() => appliquer(favori));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            favori
+                ? '${publication.auteur.nomComplet} ajouté à vos artisans de confiance.'
+                : '${publication.auteur.nomComplet} retiré de vos artisans de confiance.',
+          ),
+          backgroundColor: MabokoCouleurs.secondaire,
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => appliquer(avant));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message), backgroundColor: MabokoCouleurs.danger),
+      );
+    }
+  }
+
+  /// Texte partagé hors de l'application : l'auteur, son métier, la
+  /// légende, la photo et une invitation à le retrouver sur Maboko.
+  String _texteDePartage(Publication publication) {
+    final auteur = publication.auteur;
+    final metier = auteur.metier?.isNotEmpty == true ? ' (${auteur.metier})' : '';
+    final photo = _photos(publication).isNotEmpty ? _photos(publication).first : publication.premierMedia;
+
+    return [
+      '${auteur.nomComplet}$metier sur Maboko :',
+      if (publication.description.isNotEmpty) '« ${publication.description} »',
+      if (photo != null) photo,
+      'Retrouvez ${auteur.nomComplet.split(' ').first} et ses réalisations dans l’application Maboko.',
+    ].join('\n\n');
+  }
+
+  Future<void> _partagerSurWhatsApp(Publication publication) async {
+    final lien = Uri.parse('https://wa.me/?text=${Uri.encodeComponent(_texteDePartage(publication))}');
+    final ouvert = await launchUrl(lien, mode: LaunchMode.externalApplication);
+    if (!ouvert && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('WhatsApp est introuvable sur ce téléphone.'),
+          backgroundColor: MabokoCouleurs.danger,
+        ),
+      );
+    }
+  }
+
   Future<void> _partagerPublication(Publication publication) async {
     const messagerie = MessagerieRepository();
     List<Conversation> conversations = const [];
@@ -290,7 +358,18 @@ class _FilScreenState extends State<FilScreen> {
                 'Partager la publication',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 4),
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.chat_rounded, color: Color(0xFF25D366)),
+                title: const Text('Partager sur WhatsApp'),
+                subtitle: const Text('À un contact ou dans un groupe'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _partagerSurWhatsApp(publication);
+                },
+              ),
+              const Divider(),
               if (conversations.isNotEmpty) ...[
                 Text(
                   'Envoyer dans une conversation Maboko',
@@ -356,10 +435,7 @@ class _FilScreenState extends State<FilScreen> {
                 title: const Text('Copier le texte de la publication'),
                 onTap: () async {
                   Navigator.pop(ctx);
-                  final texte =
-                      '${publication.auteur.nomComplet} sur Maboko :\n${publication.description}'
-                      '${publication.premierMedia != null ? '\n${publication.premierMedia}' : ''}';
-                  await Clipboard.setData(ClipboardData(text: texte));
+                  await Clipboard.setData(ClipboardData(text: _texteDePartage(publication)));
                   if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
@@ -640,6 +716,18 @@ class _FilScreenState extends State<FilScreen> {
               publication.auteur.metier ?? '',
               style: TextStyle(fontSize: 12, color: context.texteSecondaireMaboko),
             ),
+            trailing: publication.auteur.artisanId == null || publication.auteur.id == widget.profil?.id
+                ? null
+                : IconButton(
+                    tooltip: publication.auteurEnConfiance
+                        ? 'Retirer de mes artisans de confiance'
+                        : 'Ajouter à mes artisans de confiance',
+                    onPressed: () => _basculerConfiance(publication),
+                    icon: Icon(
+                      publication.auteurEnConfiance ? Icons.star_rounded : Icons.star_outline_rounded,
+                      color: publication.auteurEnConfiance ? Colors.amber.shade700 : MabokoCouleurs.principale,
+                    ),
+                  ),
           ),
           if (publication.premierMedia != null)
             _media(publication),

@@ -89,10 +89,98 @@ class _MesAvisScreenState extends State<MesAvisScreen> {
       );
     }
 
+    // Le résumé occupe la première ligne de la liste.
     return ListView.builder(
       padding: const EdgeInsets.all(16),
-      itemCount: _avis!.length,
-      itemBuilder: (contexte, i) => _carte(_avis![i]),
+      itemCount: _avis!.length + 1,
+      itemBuilder: (contexte, i) => i == 0 ? _resume(_avis!) : _carte(_avis![i - 1]),
+    );
+  }
+
+  /// En tête de liste : nombre d'avis, de commentaires écrits et
+  /// d'étoiles données, avec la répartition par note.
+  Widget _resume(List<MonAvis> avis) {
+    final commentaires = avis.where((a) => a.commentaire?.trim().isNotEmpty == true).length;
+    final etoiles = avis.fold<int>(0, (total, a) => total + a.note);
+    final moyenne = avis.isEmpty ? 0.0 : etoiles / avis.length;
+
+    Widget chiffre(String valeur, String libelle) => Expanded(
+          child: Column(
+            children: [
+              Text(valeur, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 2),
+              Text(
+                libelle,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11.5, color: context.texteSecondaireMaboko),
+              ),
+            ],
+          ),
+        );
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: context.bordureMaboko),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              chiffre('${avis.length}', 'avis donnés'),
+              chiffre('$commentaires', 'commentaire${commentaires > 1 ? 's' : ''}'),
+              chiffre('$etoiles ★', 'étoiles données'),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Etoiles(note: moyenne, taille: 18),
+              const SizedBox(width: 8),
+              Text(
+                'Moyenne ${moyenne.toStringAsFixed(1)} / 5',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (var note = 5; note >= 1; note--)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                children: [
+                  SizedBox(width: 14, child: Text('$note', style: const TextStyle(fontSize: 12))),
+                  const Icon(Icons.star_rounded, size: 14, color: Colors.amber),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        minHeight: 6,
+                        value: avis.where((a) => a.note == note).length / avis.length,
+                        backgroundColor: context.teinteMaboko,
+                        valueColor: const AlwaysStoppedAnimation(Colors.amber),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 22,
+                    child: Text(
+                      '${avis.where((a) => a.note == note).length}',
+                      textAlign: TextAlign.end,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 

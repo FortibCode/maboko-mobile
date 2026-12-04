@@ -77,6 +77,13 @@ class FilRepository {
     return ProfilPublic.depuisJson((reponse as Map<String, dynamic>)['data'] as Map<String, dynamic>);
   }
 
+  /// Ajoute l'artisan (sa fiche) à « Mes artisans de confiance », ou l'en
+  /// retire. Renvoie le nouvel état.
+  Future<bool> basculerConfiance(int artisanId) async {
+    final reponse = await api.post('/favoris/$artisanId');
+    return (reponse as Map<String, dynamic>)['favori'] as bool? ?? false;
+  }
+
   /// S'abonne à un membre, ou se désabonne. Renvoie le nouvel état.
   Future<bool> basculerSuivi(int utilisateurId) async {
     final reponse = await api.post('/suivre/$utilisateurId');
