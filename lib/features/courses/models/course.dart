@@ -221,6 +221,7 @@ class RevenusChauffeur {
     required this.total,
     required this.semaine,
     required this.nbCoursesTerminees,
+    this.detail = const DetailActiviteChauffeur(),
   });
 
   final double aujourdhui;
@@ -229,6 +230,9 @@ class RevenusChauffeur {
   final double total;
   final List<({String jour, double total, int courses})> semaine;
   final int nbCoursesTerminees;
+
+  /// Indicateurs du tableau de bord (mois, acceptation, distance...).
+  final DetailActiviteChauffeur detail;
 
   factory RevenusChauffeur.depuisJson(Map<String, dynamic> json) => RevenusChauffeur(
         aujourdhui: (json['aujourdhui'] as num?)?.toDouble() ?? 0,
@@ -245,6 +249,92 @@ class RevenusChauffeur {
             courses: entree['courses'] as int? ?? 0,
           );
         }).toList(),
+        detail: DetailActiviteChauffeur.depuisJson(json['detail'] as Map<String, dynamic>?),
+      );
+}
+
+/// Course terminée, résumée pour le tableau de bord.
+class CourseResumee {
+  const CourseResumee({
+    required this.id,
+    required this.depart,
+    required this.arrivee,
+    required this.prix,
+    this.distanceKm,
+    this.termineeLe,
+  });
+
+  final int id;
+  final String depart;
+  final String arrivee;
+  final double prix;
+  final double? distanceKm;
+  final DateTime? termineeLe;
+
+  factory CourseResumee.depuisJson(Map<String, dynamic> json) => CourseResumee(
+        id: json['id'] as int,
+        depart: json['depart'] as String? ?? '',
+        arrivee: json['arrivee'] as String? ?? '',
+        prix: (json['prix'] as num?)?.toDouble() ?? 0,
+        distanceKm: (json['distanceKm'] as num?)?.toDouble(),
+        termineeLe: DateTime.tryParse(json['termineeLe'] as String? ?? ''),
+      );
+}
+
+/// Activité détaillée du chauffeur : mois en cours comparé au précédent,
+/// acceptation, distance, annulations, dernières courses.
+class DetailActiviteChauffeur {
+  const DetailActiviteChauffeur({
+    this.revenusMois = 0,
+    this.revenusMoisPrecedent = 0,
+    this.coursesMois = 0,
+    this.coursesMoisPrecedent = 0,
+    this.coursesSemaine = 0,
+    this.prixMoyen = 0,
+    this.distanceMoisKm = 0,
+    this.distanceTotaleKm = 0,
+    this.tauxAcceptation,
+    this.refusees = 0,
+    this.annuleesParMoi = 0,
+    this.annuleesParClient = 0,
+    this.noteMoyenne = 0,
+    this.dernieresCourses = const [],
+  });
+
+  final double revenusMois;
+  final double revenusMoisPrecedent;
+  final int coursesMois;
+  final int coursesMoisPrecedent;
+  final int coursesSemaine;
+  final double prixMoyen;
+  final double distanceMoisKm;
+  final double distanceTotaleKm;
+
+  /// En pourcentage ; null tant qu'il n'a ni pris ni refusé de course.
+  final int? tauxAcceptation;
+  final int refusees;
+  final int annuleesParMoi;
+  final int annuleesParClient;
+  final double noteMoyenne;
+  final List<CourseResumee> dernieresCourses;
+
+  factory DetailActiviteChauffeur.depuisJson(Map<String, dynamic>? json) => DetailActiviteChauffeur(
+        revenusMois: (json?['revenusMois'] as num?)?.toDouble() ?? 0,
+        revenusMoisPrecedent: (json?['revenusMoisPrecedent'] as num?)?.toDouble() ?? 0,
+        coursesMois: json?['coursesMois'] as int? ?? 0,
+        coursesMoisPrecedent: json?['coursesMoisPrecedent'] as int? ?? 0,
+        coursesSemaine: json?['coursesSemaine'] as int? ?? 0,
+        prixMoyen: (json?['prixMoyen'] as num?)?.toDouble() ?? 0,
+        distanceMoisKm: (json?['distanceMoisKm'] as num?)?.toDouble() ?? 0,
+        distanceTotaleKm: (json?['distanceTotaleKm'] as num?)?.toDouble() ?? 0,
+        tauxAcceptation: json?['tauxAcceptation'] as int?,
+        refusees: json?['refusees'] as int? ?? 0,
+        annuleesParMoi: json?['annuleesParMoi'] as int? ?? 0,
+        annuleesParClient: json?['annuleesParClient'] as int? ?? 0,
+        noteMoyenne: (json?['noteMoyenne'] as num?)?.toDouble() ?? 0,
+        dernieresCourses: ((json?['dernieresCourses'] as List?) ?? [])
+            .map((c) => CourseResumee.depuisJson(c as Map<String, dynamic>))
+            .toList(),
       );
 }
 
@@ -260,6 +350,12 @@ class EtatChauffeur {
     this.disponible = false,
     this.noteMoyenne = 0,
     this.nbCoursesTerminees = 0,
+    this.statutValidation,
+    this.motifRefus,
+    this.permisConduire,
+    this.permisCategories,
+    this.estClimatise = false,
+    this.justificationAttendue,
   });
 
   final bool ficheManquante;
@@ -272,6 +368,20 @@ class EtatChauffeur {
   final double noteMoyenne;
   final int nbCoursesTerminees;
 
+  /// Validation de la fiche par l'administrateur, et motif s'il l'a refusée.
+  final String? statutValidation;
+  final String? motifRefus;
+
+  final String? permisConduire;
+  final String? permisCategories;
+  final bool estClimatise;
+
+  /// Modification de profil que l'équipe Maboko demande de justifier.
+  final JustificationAttendue? justificationAttendue;
+
+  bool get estRefuse => statutValidation == 'rejete';
+  bool get enAttenteValidation => statutValidation == 'en_attente';
+
   factory EtatChauffeur.depuisJson(Map<String, dynamic> json) => EtatChauffeur(
         ficheManquante: json['ficheManquante'] as bool? ?? false,
         id: json['id'] as int?,
@@ -282,6 +392,30 @@ class EtatChauffeur {
         disponible: json['disponible'] as bool? ?? false,
         noteMoyenne: (json['noteMoyenne'] as num?)?.toDouble() ?? 0,
         nbCoursesTerminees: json['nbCoursesTerminees'] as int? ?? 0,
+        statutValidation: json['statutValidation'] as String?,
+        motifRefus: json['motifRefus'] as String?,
+        permisConduire: json['permisConduire'] as String?,
+        permisCategories: json['permisCategories'] as String?,
+        estClimatise: json['estClimatise'] as bool? ?? false,
+        justificationAttendue: json['justificationAttendue'] is Map<String, dynamic>
+            ? JustificationAttendue.depuisJson(json['justificationAttendue'] as Map<String, dynamic>)
+            : null,
+      );
+}
+
+/// Demande de justification après une modification de profil : rappelée
+/// en tête de l'accueil jusqu'à ce que le chauffeur réponde dans Messages.
+class JustificationAttendue {
+  const JustificationAttendue({required this.id, required this.champs, this.conversationId});
+
+  final int id;
+  final List<String> champs;
+  final int? conversationId;
+
+  factory JustificationAttendue.depuisJson(Map<String, dynamic> json) => JustificationAttendue(
+        id: json['id'] as int,
+        champs: ((json['champs'] as List?) ?? []).map((c) => c.toString()).toList(),
+        conversationId: json['conversationId'] as int?,
       );
 }
 

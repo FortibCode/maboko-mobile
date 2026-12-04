@@ -7,7 +7,9 @@ import '../features/abonnement/ui/abonnement_screen.dart';
 import '../features/demandes/ui/demandes_screen.dart';
 import '../features/courses/ui/historique_courses_screen.dart';
 import '../features/courses/ui/reservation_course_screen.dart';
+import '../features/fil/data/fil_repository.dart';
 import '../features/fil/models/publication.dart';
+import '../features/fil/ui/creer_story_screen.dart';
 import '../features/fil/ui/fil_screen.dart';
 import '../features/fil/ui/profil_public_screen.dart';
 import '../features/fil/ui/publier_post_screen.dart';
@@ -36,6 +38,7 @@ import 'tiroir_navigation.dart';
 import '../main.dart' show controleurTheme;
 import '../features/compte/ui/moyens_paiement_screen.dart';
 import '../core/widgets/carte_pressable.dart';
+import '../core/widgets/bandeau_alerte.dart';
 
 // ⬇️⬇️ IMPORTS — Role CLIENT ⬇️⬇️
 import '../features/compte/ui/mes_avis_screen.dart';
@@ -87,6 +90,10 @@ class _HomePageState extends State<HomePage> {
   int _notificationsNonLues = 0;
   bool _envoiPhoto = false;
 
+  /// Vrai quand j'ai au moins une story en ligne : allume le cercle vert
+  /// autour de ma photo, comme sur Instagram.
+  bool _storyEnLigne = false;
+
   @override
   void initState() {
     super.initState();
@@ -94,6 +101,7 @@ class _HomePageState extends State<HomePage> {
     _chargerProfil();
     _chargerMetiers();
     _chargerNotifications();
+    _chargerMaStory();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         DialogPubliciteActive.verifierEtAfficher(context);
@@ -112,6 +120,82 @@ class _HomePageState extends State<HomePage> {
       if (!mounted) return;
       setState(() => _metiers = liste.take(8).toList());
     } catch (_) {}
+  }
+
+  Future<void> _chargerMaStory() async {
+    try {
+      final stories = await const FilRepository().mesStories();
+      if (!mounted) return;
+      setState(() => _storyEnLigne = stories.isNotEmpty);
+    } catch (_) {}
+  }
+
+  /// Ouvre la création de story puis rafraîchit le cercle vert.
+  Future<void> _creerStory() async {
+    final publiee = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const CreerStoryScreen()),
+    );
+    if (publiee == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Story publiée ! Elle restera visible 24 heures.'),
+          backgroundColor: MabokoCouleurs.succes,
+        ),
+      );
+      await _chargerMaStory();
+    }
+  }
+
+  /// Bouton « Publier » de l'artisan : publication ou story, comme le « + »
+  /// d'Instagram.
+  Future<void> _choisirPublication() async {
+    final choix = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: context.surfaceMaboko,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 12),
+            ListTile(
+              leading: const Icon(Icons.grid_on_rounded, color: MabokoCouleurs.secondaire),
+              title: const Text('Publication'),
+              subtitle: const Text('Photos d’une réalisation, visibles sur le fil'),
+              onTap: () => Navigator.pop(ctx, 'post'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.auto_stories_rounded, color: MabokoCouleurs.succes),
+              title: const Text('Story'),
+              subtitle: const Text('Texte, photo ou vidéo, visible 24 heures'),
+              onTap: () => Navigator.pop(ctx, 'story'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+
+    if (choix == 'story') {
+      await _creerStory();
+    } else if (choix == 'post') {
+      final publie = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(builder: (context) => const PublierPostScreen()),
+      );
+      if (publie == true && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Publication partagée sur le fil !'),
+            backgroundColor: MabokoCouleurs.succes,
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _chargerNotifications() async {
@@ -436,7 +520,10 @@ class _HomePageState extends State<HomePage> {
                 padding: const EdgeInsets.all(2),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  border: Border.all(color: MabokoCouleurs.succes, width: 2),
+                  border: Border.all(
+                    color: _storyEnLigne ? MabokoCouleurs.succes : Colors.transparent,
+                    width: 2,
+                  ),
                 ),
                 child: PhotoProfil(
                   url: _profil?.avatarUrl,
@@ -485,10 +572,7 @@ class _HomePageState extends State<HomePage> {
                     );
                   }
                 } else {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (context) => const PortfolioScreen()),
-                  );
+                  await _choisirPublication();
                 }
               },
               backgroundColor: const Color(0xFFB35B28),
@@ -502,7 +586,10 @@ class _HomePageState extends State<HomePage> {
           children: [
             // 👇 LIGNE AJOUTÉE ICI : profil: _profil 👇
             FilScreen(
-              profil: _profil, 
+              profil: _profil,
+              onMaStoryActive: (active) {
+                if (active != _storyEnLigne) setState(() => _storyEnLigne = active);
+              },
               enTete: Column(
                 children: [
                   _barreHaut(),
@@ -625,12 +712,24 @@ class _HomePageState extends State<HomePage> {
                           alignment: Alignment.bottomRight,
                           clipBehavior: Clip.none,
                           children: [
-                            PhotoProfil(
-                              url: _profil?.avatarUrl,
-                              nom: _profil?.nomComplet.isNotEmpty == true
-                                  ? _profil!.nomComplet
-                                  : widget.avatarName,
-                              onModifier: _changerPhoto,
+                            Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: !isClient && _storyEnLigne
+                                      ? MabokoCouleurs.succes
+                                      : Colors.transparent,
+                                  width: 3,
+                                ),
+                              ),
+                              child: PhotoProfil(
+                                url: _profil?.avatarUrl,
+                                nom: _profil?.nomComplet.isNotEmpty == true
+                                    ? _profil!.nomComplet
+                                    : widget.avatarName,
+                                onModifier: _changerPhoto,
+                              ),
                             ),
                             Positioned(
                               bottom: -10,
@@ -653,12 +752,7 @@ class _HomePageState extends State<HomePage> {
                                       );
                                     }
                                   } else {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (context) => const MesStoriesScreen(),
-                                      ),
-                                    );
+                                    await _creerStory();
                                   }
                                 },
                                 child: Container(
@@ -693,6 +787,20 @@ class _HomePageState extends State<HomePage> {
                   ),
                   const SizedBox(height: 25),
 
+                  if (!isClient && _bord?.estRefuse == true) ...[
+                    BandeauAlerte.refus(
+                      motif: _bord?.motifRefus,
+                      libelleAction: 'Voir mon activité',
+                      onAction: () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const TableauBordArtisanScreen()),
+                        );
+                        await _chargerTableauBord();
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   _carteMatricule(),
 
                   if (isClient) ...[
@@ -988,6 +1096,13 @@ class _HomePageState extends State<HomePage> {
               builder: (context) => ProfilPublicScreen(auteur: auteur, estMonProfil: true),
             ),
           );
+        }),
+        _buildMenuItem(Icons.auto_stories_outlined, "Mes stories", onTap: () async {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (context) => const MesStoriesScreen()),
+          );
+          await _chargerMaStory();
         }),
         _buildMenuItem(Icons.assignment_outlined, "Missions reçues", onTap: () {
           Navigator.push(

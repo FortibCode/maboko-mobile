@@ -7,11 +7,18 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/theme/maboko_theme.dart';
 import '../../../services/storage_service.dart';
 import '../data/course_repository.dart';
+import '../models/course.dart';
 
 class FicheChauffeurScreen extends StatefulWidget {
-  const FicheChauffeurScreen({super.key, this.premiereFois = false});
+  const FicheChauffeurScreen({super.key, this.premiereFois = false, this.existante});
 
   final bool premiereFois;
+
+  /// Fiche actuelle, pour une modification : le formulaire est pré-rempli et
+  /// les photos de la pièce d'identité deviennent facultatives.
+  final EtatChauffeur? existante;
+
+  bool get enModification => existante != null && !existante!.ficheManquante;
 
   @override
   State<FicheChauffeurScreen> createState() => _FicheChauffeurScreenState();
@@ -51,7 +58,20 @@ class _FicheChauffeurScreenState extends State<FicheChauffeurScreen> {
   @override
   void initState() {
     super.initState();
-    _permisChoisis.add('B');
+
+    final fiche = widget.existante;
+    if (widget.enModification) {
+      _plaque.text = fiche!.plaque ?? '';
+      _permisNumero.text = fiche.permisConduire ?? '';
+      _estClimatise = fiche.estClimatise;
+      if (fiche.typeVehicule == 'moto' || fiche.typeVehicule == 'voiture') {
+        _vehicule = fiche.typeVehicule!;
+      }
+      _permisChoisis.addAll(
+        (fiche.permisCategories ?? '').split(',').map((c) => c.trim()).where((c) => c.isNotEmpty),
+      );
+    }
+    if (_permisChoisis.isEmpty) _permisChoisis.add('B');
   }
 
   @override
@@ -148,7 +168,11 @@ class _FicheChauffeurScreenState extends State<FicheChauffeurScreen> {
     }
 
     // 👇 VÉRIFICATION OBLIGATOIRE DES DEUX PHOTOS 👇
-    if (_photoRecto == null) {
+    // En modification, la pièce déjà déposée reste valable : on ne la
+    // redemande que si le chauffeur en prend une nouvelle (les deux faces).
+    if (widget.enModification && _photoRecto == null && _photoVerso == null) {
+      // Rien à vérifier.
+    } else if (_photoRecto == null) {
       _informer('Vous devez prendre la photo AVANT (Recto) de votre carte d\'identité.', MabokoCouleurs.danger);
       return;
     }
@@ -174,7 +198,12 @@ class _FicheChauffeurScreenState extends State<FicheChauffeurScreen> {
       if (!mounted) return;
       setState(() => _envoi = false);
 
-      _informer('Fiche enregistrée. En cours de vérification.', MabokoCouleurs.succes);
+      _informer(
+        widget.enModification
+            ? 'Fiche modifiée. L’équipe Maboko vous demande pourquoi dans Messages.'
+            : 'Fiche enregistrée. En cours de vérification.',
+        MabokoCouleurs.succes,
+      );
 
       if (widget.premiereFois) {
         Navigator.pushNamedAndRemoveUntil(context, '/chauffeur', (route) => false);
@@ -226,7 +255,13 @@ class _FicheChauffeurScreenState extends State<FicheChauffeurScreen> {
     return Scaffold(
       backgroundColor: context.fondMaboko,
       appBar: AppBar(
-        title: Text(widget.premiereFois ? 'Vos informations chauffeur' : 'Ma fiche véhicule'),
+        title: Text(
+          widget.premiereFois
+              ? 'Vos informations chauffeur'
+              : widget.enModification
+                  ? 'Modifier mon véhicule'
+                  : 'Ma fiche véhicule',
+        ),
         backgroundColor: MabokoCouleurs.secondaire,
         foregroundColor: Colors.white,
         elevation: 0,
@@ -244,6 +279,31 @@ class _FicheChauffeurScreenState extends State<FicheChauffeurScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           children: [
+            if (widget.enModification) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: MabokoCouleurs.accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.info_outline_rounded, color: MabokoCouleurs.accent, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Toute modification est signalée à l’équipe Maboko, qui vous '
+                        'demandera de la justifier par message. Votre dossier repasse '
+                        'aussi en vérification. Photos de la pièce : facultatives.',
+                        style: TextStyle(fontSize: 12.5, height: 1.35, color: context.texteFortMaboko),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+            ],
             _labelObligatoire('Type(s) de permis'),
             const SizedBox(height: 4),
             Text('Sélection multiple possible', style: TextStyle(fontSize: 12, color: context.texteSecondaireMaboko)),

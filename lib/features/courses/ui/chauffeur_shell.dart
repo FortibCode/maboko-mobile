@@ -6,6 +6,7 @@ import '../../../core/session/role_utilisateur.dart';
 import '../../../core/theme/maboko_theme.dart';
 import '../../../services/storage_service.dart';
 import '../../compte/data/profil_repository.dart';
+import '../../fil/ui/fil_screen.dart';
 import '../../messagerie/ui/conversations_screen.dart';
 import 'chauffeur_accueil_screen.dart';
 import 'profil_chauffeur_screen.dart';
@@ -141,6 +142,9 @@ class _ChauffeurShellState extends State<ChauffeurShell> {
         index: _onglet,
         children: const [
           ChauffeurAccueilScreen(),
+          // Fil d'actualité des artisans : publications, stories, likes et
+          // commentaires, comme pour le client.
+          FilScreen(),
           ConversationsScreen(),
           ProfilChauffeurScreen(),
         ],
@@ -156,6 +160,7 @@ class _ChauffeurShellState extends State<ChauffeurShell> {
         unselectedFontSize: 12,
         items: const [
           BottomNavigationBarItem(icon: Icon(Icons.explore_outlined), label: 'Courses'),
+          BottomNavigationBarItem(icon: Icon(Icons.dynamic_feed_rounded), label: 'Fil'),
           BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_outline), label: 'Messages'),
           BottomNavigationBarItem(icon: Icon(Icons.person_outline), label: 'Profil'),
         ],

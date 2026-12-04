@@ -5,28 +5,32 @@ import '../../../core/cache/cache_local.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/maboko_theme.dart';
 import '../../../core/widgets/photo_publication.dart';
+import '../../../core/widgets/video_publication.dart';
 import '../../../core/widgets/visionneuse_photo.dart';
 import '../../../core/widgets/etats.dart';
-import '../../artisans/ui/artisan_profile_screen.dart';
-import '../../artisans/ui/mes_stories_screen.dart';
 import '../../compte/data/profil_repository.dart';
 import '../../messagerie/data/messagerie_repository.dart';
 import '../../messagerie/models/conversation.dart';
 import '../data/fil_repository.dart';
 import '../models/publication.dart';
 import 'commentaires_sheet.dart';
+import 'creer_story_screen.dart';
+import 'lecteur_stories_screen.dart';
 import 'profil_public_screen.dart';
 
 /// Fil d'actualité (§5.1.4) : stories des artisans suivis, publications de
 /// leurs dernières réalisations, likes et commentaires.
 class FilScreen extends StatefulWidget {
-  const FilScreen({super.key, this.enTete, this.profil});
+  const FilScreen({super.key, this.enTete, this.profil, this.onMaStoryActive});
 
   /// Bandeau optionnel affiché au-dessus du fil (logo, recherche).
   final Widget? enTete;
 
   /// Profil de l'utilisateur connecté (pour le bouton "Ma Story").
   final ProfilUtilisateur? profil;
+
+  /// Prévient l'accueil quand j'ai (ou n'ai plus) de story en ligne.
+  final ValueChanged<bool>? onMaStoryActive;
 
   @override
   State<FilScreen> createState() => _FilScreenState();
@@ -38,6 +42,9 @@ class _FilScreenState extends State<FilScreen> {
 
   List<Publication> _publications = const [];
   List<StoryItem> _stories = const [];
+
+  /// Mes stories en ligne : allument le cercle vert de « Ma story ».
+  List<StoryItem> _mesStories = const [];
   bool _chargement = true;
   String? _erreur;
   DateTime? _horsLigneDepuis;
@@ -46,6 +53,27 @@ class _FilScreenState extends State<FilScreen> {
   void initState() {
     super.initState();
     _charger();
+  }
+
+  @override
+  void didUpdateWidget(covariant FilScreen ancien) {
+    super.didUpdateWidget(ancien);
+    // L'accueil charge le profil après le fil : dès qu'il arrive, on
+    // récupère mes stories pour allumer (ou non) le cercle vert.
+    if (widget.profil?.id != ancien.profil?.id && widget.profil != null) {
+      _chargerMesStories();
+    }
+  }
+
+  Future<void> _chargerMesStories() async {
+    try {
+      final mesStories = await _repository.mesStories(auteur: _moi);
+      if (!mounted) return;
+      setState(() => _mesStories = mesStories);
+      widget.onMaStoryActive?.call(mesStories.isNotEmpty);
+    } on ApiException {
+      // Sans cette liste, seul le cercle vert manque.
+    }
   }
 
   Future<void> _charger() async {
@@ -61,7 +89,20 @@ class _FilScreenState extends State<FilScreen> {
 
       final publications = resultats[0] as List<Publication>;
 
+      // Facultatif : sans cette liste, seul le cercle vert manque.
+      var mesStories = _mesStories;
+      if (widget.profil != null) {
+        try {
+          mesStories = await _repository.mesStories(auteur: _moi);
+        } on ApiException {
+          // On garde la liste précédente.
+        }
+      }
+      if (!mounted) return;
+
+      widget.onMaStoryActive?.call(mesStories.isNotEmpty);
       setState(() {
+        _mesStories = mesStories;
         _publications = publications;
         _stories = resultats[1] as List<StoryItem>;
         _chargement = false;
@@ -103,6 +144,7 @@ class _FilScreenState extends State<FilScreen> {
                   'matricule': p.auteur.matricule,
                 },
                 'medias': p.medias,
+                'typesMedias': p.typesMedias,
                 'description': p.description,
                 'likesCount': p.likesCount,
                 'commentsCount': p.commentsCount,
@@ -165,20 +207,24 @@ class _FilScreenState extends State<FilScreen> {
     }
   }
 
+  /// Toucher un nom ouvre le profil public façon Instagram : photo, bio,
+  /// publications. La fiche prestataire (devis, zone, avis) reste accessible
+  /// depuis la recherche et les métiers.
   void _ouvrirProfilAuteur(AuteurPublication auteur) {
-    if (auteur.artisanId != null) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => ArtisanProfileScreen(artisanId: auteur.artisanId!)),
-      );
-      return;
-    }
-
+    if (auteur.id <= 0) return;
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => ProfilPublicScreen(auteur: auteur)),
+      MaterialPageRoute(
+        builder: (_) => ProfilPublicScreen(auteur: auteur, estMonProfil: auteur.id == widget.profil?.id),
+      ),
     );
   }
+
+  /// Photos seules d'une publication, pour la visionneuse plein écran.
+  static List<String> _photos(Publication publication) => [
+        for (var i = 0; i < publication.medias.length; i++)
+          if (!publication.estVideo(i)) publication.medias[i],
+      ];
 
   Future<void> _basculerEnregistrement(Publication publication) async {
     final avant = publication.isSaved;
@@ -398,124 +444,172 @@ class _FilScreenState extends State<FilScreen> {
     );
   }
 
+  AuteurPublication? get _moi {
+    final profil = widget.profil;
+    if (profil == null) return null;
+    return AuteurPublication(
+      id: profil.id,
+      nomComplet: profil.nomComplet.isNotEmpty ? profil.nomComplet : 'Moi',
+      avatarUrl: profil.avatarUrl,
+      role: profil.role,
+    );
+  }
+
+  Future<void> _creerStory() async {
+    final publiee = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const CreerStoryScreen()),
+    );
+    if (publiee == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Story publiée ! Elle restera visible 24 heures.'),
+          backgroundColor: MabokoCouleurs.succes,
+        ),
+      );
+      await _charger();
+    }
+  }
+
+  Future<void> _voirMesStories() async {
+    final moi = _moi;
+    if (moi == null || _mesStories.isEmpty) return _creerStory();
+    await LecteurStoriesScreen.ouvrir(
+      context,
+      groupes: [GroupeStories(moi, List.of(_mesStories))],
+      monId: moi.id,
+    );
+    if (mounted) await _charger();
+  }
+
+  Future<void> _voirStories(List<GroupeStories> groupes, int depart) async {
+    await LecteurStoriesScreen.ouvrir(
+      context,
+      groupes: groupes,
+      groupeDepart: depart,
+      monId: widget.profil?.id,
+    );
+    // Les stories vues sont marquées en place : on redessine les cercles.
+    if (mounted) setState(() {});
+  }
+
   Widget _bandeauStories() {
-    // Vérifier si l'utilisateur a une story active
-    final maStory = widget.profil != null 
-        ? _stories.where((s) => s.auteur.id == widget.profil!.id).firstOrNull 
-        : null;
+    final moi = _moi;
+    final groupes = GroupeStories.regrouper(
+      _stories.where((s) => s.auteur.id != moi?.id).toList(),
+    );
+
+    if (moi == null && groupes.isEmpty) return const SizedBox.shrink();
 
     return SizedBox(
-      height: 100,
+      height: 104,
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        itemCount: _stories.length + (widget.profil != null ? 1 : 0),
+        itemCount: groupes.length + (moi != null ? 1 : 0),
         itemBuilder: (context, i) {
-          // Ajouter "Ma story" en premier
-          if (i == 0 && widget.profil != null) {
-            return GestureDetector(
-              onTap: () async {
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const MesStoriesScreen()),
-                );
-                _charger();
-              },
-              child: Container(
-                width: 76,
-                margin: const EdgeInsets.symmetric(horizontal: 5),
-                child: Column(
-                  children: [
-                    Stack(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(2),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            // Cercle vert si story active, sinon bordure grise
-                            border: Border.all(
-                              color: maStory != null ? MabokoCouleurs.succes : context.bordureMaboko, 
-                              width: 2.5
-                            ),
-                          ),
-                          child: CircleAvatar(
-                            radius: 27,
-                            backgroundColor: context.surfaceMaboko,
-                            backgroundImage: widget.profil!.avatarUrl?.isNotEmpty == true
-                                ? NetworkImage(widget.profil!.avatarUrl!)
-                                : null,
-                            child: widget.profil!.avatarUrl?.isNotEmpty == true
-                                ? null
-                                : const Icon(Icons.person, color: MabokoCouleurs.secondaire),
-                          ),
-                        ),
-                        Positioned(
-                          bottom: 0,
-                          right: 0,
-                          child: Container(
-                            padding: const EdgeInsets.all(2),
-                            decoration: BoxDecoration(
-                              color: MabokoCouleurs.secondaire,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 1.5),
-                            ),
-                            child: const Icon(Icons.add, color: Colors.white, size: 14),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'Ma story',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
+          if (moi != null && i == 0) return _bulleMaStory(moi);
 
-          final storyIndex = widget.profil != null ? i - 1 : i;
-          final story = _stories[storyIndex];
+          final index = moi != null ? i - 1 : i;
+          final groupe = groupes[index];
+          return _bulleStory(
+            nom: groupe.auteur.nomComplet.split(' ').first,
+            avatarUrl: groupe.auteur.avatarUrl,
+            // Pas encore vue : dégradé Maboko. Déjà vue : gris.
+            anneau: groupe.toutesVues
+                ? BoxDecoration(shape: BoxShape.circle, border: Border.all(color: context.bordureMaboko, width: 2))
+                : const BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      begin: Alignment.topRight,
+                      end: Alignment.bottomLeft,
+                      colors: [MabokoCouleurs.accent, MabokoCouleurs.secondaire],
+                    ),
+                  ),
+            onTap: () => _voirStories(groupes, index),
+          );
+        },
+      ),
+    );
+  }
 
-          return GestureDetector(
-            onTap: () => _ouvrirProfilAuteur(story.auteur),
-            child: Container(
-              width: 76,
-              margin: const EdgeInsets.symmetric(horizontal: 5),
-              child: Column(
-                children: [
-                  Container(
+  Widget _bulleMaStory(AuteurPublication moi) {
+    final active = _mesStories.isNotEmpty;
+
+    return _bulleStory(
+      nom: 'Ma story',
+      avatarUrl: moi.avatarUrl,
+      gras: true,
+      // Cercle vert dès qu'une story est en ligne, comme sur Instagram.
+      anneau: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: active ? MabokoCouleurs.succes : context.bordureMaboko, width: 3),
+      ),
+      onTap: _voirMesStories,
+      badge: GestureDetector(
+        onTap: _creerStory,
+        child: Container(
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            color: MabokoCouleurs.secondaire,
+            shape: BoxShape.circle,
+            border: Border.all(color: Theme.of(context).scaffoldBackgroundColor, width: 2),
+          ),
+          child: const Icon(Icons.add, color: Colors.white, size: 15),
+        ),
+      ),
+    );
+  }
+
+  Widget _bulleStory({
+    required String nom,
+    required String? avatarUrl,
+    required BoxDecoration anneau,
+    required VoidCallback onTap,
+    Widget? badge,
+    bool gras = false,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 76,
+        margin: const EdgeInsets.symmetric(horizontal: 4),
+        child: Column(
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(2.5),
+                  decoration: anneau,
+                  child: Container(
                     padding: const EdgeInsets.all(2),
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).scaffoldBackgroundColor,
                       shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        colors: [MabokoCouleurs.accent, MabokoCouleurs.secondaire],
-                      ),
                     ),
                     child: CircleAvatar(
                       radius: 27,
                       backgroundColor: context.surfaceMaboko,
-                      backgroundImage: story.mediaUrl.isNotEmpty ? NetworkImage(story.mediaUrl) : null,
-                      child: story.mediaUrl.isEmpty
-                          ? const Icon(Icons.person, color: MabokoCouleurs.secondaire)
-                          : null,
+                      backgroundImage: avatarUrl?.isNotEmpty == true ? NetworkImage(avatarUrl!) : null,
+                      child: avatarUrl?.isNotEmpty == true
+                          ? null
+                          : const Icon(Icons.person, color: MabokoCouleurs.secondaire),
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    story.auteur.nomComplet.split(' ').first,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                ],
-              ),
+                ),
+                if (badge != null) Positioned(bottom: 0, right: 0, child: badge),
+              ],
             ),
-          );
-        },
+            const SizedBox(height: 5),
+            Text(
+              nom,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, fontWeight: gras ? FontWeight.w600 : FontWeight.normal),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -594,7 +688,9 @@ class _FilScreenState extends State<FilScreen> {
 
   Widget _media(Publication publication) {
     if (publication.medias.length == 1) {
-      return _image(publication.medias.first, publication);
+      return publication.estVideo(0)
+          ? VideoPublication(url: publication.medias.first)
+          : _image(publication.medias.first, publication);
     }
 
     return SizedBox(
@@ -604,7 +700,10 @@ class _FilScreenState extends State<FilScreen> {
         itemBuilder: (context, i) => Stack(
           fit: StackFit.expand,
           children: [
-            _image(publication.medias[i], publication, rang: i),
+            if (publication.estVideo(i))
+              VideoPublication(url: publication.medias[i])
+            else
+              _image(publication.medias[i], publication, rang: i),
             Positioned(
               top: 10,
               right: 12,
@@ -632,19 +731,23 @@ class _FilScreenState extends State<FilScreen> {
         url: url,
         onTap: () => VisionneusePhoto.ouvrir(
           context,
-          urls: publication.medias,
+          urls: _photos(publication),
           legende: publication.description,
         ),
       );
     }
 
     return GestureDetector(
-      onTap: () => VisionneusePhoto.ouvrir(
-        context,
-        urls: publication.medias,
-        depart: rang,
-        legende: publication.description,
-      ),
+      onTap: () {
+        // Le rang parmi les photos seules, les vidéos étant exclues.
+        final photos = _photos(publication);
+        VisionneusePhoto.ouvrir(
+          context,
+          urls: photos,
+          depart: photos.indexOf(url).clamp(0, photos.isEmpty ? 0 : photos.length - 1),
+          legende: publication.description,
+        );
+      },
       child: Image.network(
         url,
         height: 320,

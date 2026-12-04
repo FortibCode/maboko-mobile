@@ -4,10 +4,13 @@ import '../../../core/network/api.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/maboko_theme.dart';
 import '../../../core/widgets/etats.dart';
-import '../../../core/widgets/choix_photo.dart';
+import '../../compte/data/profil_repository.dart';
 import '../../fil/data/fil_repository.dart';
 import '../../fil/models/publication.dart';
+import '../../fil/ui/creer_story_screen.dart';
+import '../../fil/ui/lecteur_stories_screen.dart';
 
+/// Mes stories en ligne (24 h) : aperçu, nombre de vues, suppression.
 class MesStoriesScreen extends StatefulWidget {
   const MesStoriesScreen({super.key});
 
@@ -19,8 +22,8 @@ class _MesStoriesScreenState extends State<MesStoriesScreen> {
   static const _repository = FilRepository();
 
   List<StoryItem>? _stories;
+  AuteurPublication? _moi;
   String? _erreur;
-  bool _envoiEnCours = false;
 
   @override
   void initState() {
@@ -31,87 +34,73 @@ class _MesStoriesScreenState extends State<MesStoriesScreen> {
   Future<void> _charger() async {
     setState(() => _erreur = null);
     try {
-      // On récupère nos propres stories via l'endpoint dédié
-      final reponse = await api.get('/stories/me');
-      final liste = (reponse['data'] as List?) ?? [];
-
+      if (_moi == null) {
+        final profil = await const ProfilRepository().moi();
+        _moi = AuteurPublication(
+          id: profil.id,
+          nomComplet: profil.nomComplet,
+          avatarUrl: profil.avatarUrl,
+          role: profil.role,
+        );
+      }
+      final stories = await _repository.mesStories(auteur: _moi);
       if (!mounted) return;
-      setState(() {
-        _stories = liste
-            .map((json) => StoryItem.depuisJson(json as Map<String, dynamic>))
-            .toList();
-      });
+      setState(() => _stories = stories);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _erreur = e.message);
     }
   }
 
-  /// Publie une nouvelle story.
-  ///
-  /// [choisirPhoto] renvoie déjà une chaîne Base64 (`data:image/jpeg;base64,...`).
-  /// On la passe directement à l'API via [FilRepository.publierStory], qui
-  /// sait formater la requête (`media_url`). Aucun champ `type` n'est attendu
-  /// par le backend : il détecte le format tout seul.
   Future<void> _publierStory() async {
-    final photo = await choisirPhoto(context);
-    if (photo == null || !mounted) return;
+    final publiee = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const CreerStoryScreen()),
+    );
+    if (publiee != true || !mounted) return;
 
-    setState(() => _envoiEnCours = true);
-
-    try {
-      await _repository.publierStory(media: photo);
-
-      await _charger();
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Story publiée ! Elle disparaîtra dans 24 heures.'),
-          backgroundColor: MabokoCouleurs.succes,
-        ),
-      );
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Erreur : ${e.message}'),
-          backgroundColor: MabokoCouleurs.danger,
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _envoiEnCours = false);
-    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Story publiée ! Elle disparaîtra dans 24 heures.'),
+        backgroundColor: MabokoCouleurs.succes,
+      ),
+    );
+    await _charger();
   }
 
   Future<void> _supprimerStory(int id) async {
     try {
-      await api.delete('/stories/$id');
+      await _repository.supprimerStory(id);
       await _charger();
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Story supprimée.'),
-          backgroundColor: MabokoCouleurs.succes,
-        ),
+        const SnackBar(content: Text('Story supprimée.'), backgroundColor: MabokoCouleurs.succes),
       );
     } on ApiException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message),
-          backgroundColor: MabokoCouleurs.danger,
-        ),
+        SnackBar(content: Text(e.message), backgroundColor: MabokoCouleurs.danger),
       );
     }
   }
 
-  void _voirVues(int storyId) {
-    Navigator.push(
+  Future<void> _lire(int index) async {
+    final moi = _moi;
+    if (moi == null || _stories == null) return;
+
+    // Le lecteur reprend à la première story « non vue » : pour l'auteur,
+    // on part de celle qu'il a touchée.
+    final liste = List.of(_stories!);
+    for (var i = 0; i < liste.length; i++) {
+      liste[i].dejaVue = i < index;
+    }
+    await LecteurStoriesScreen.ouvrir(
       context,
-      MaterialPageRoute(builder: (_) => StoryVuesScreen(storyId: storyId)),
+      groupes: [GroupeStories(moi, liste)],
+      monId: moi.id,
     );
+    if (mounted) await _charger();
   }
 
   @override
@@ -124,18 +113,12 @@ class _MesStoriesScreenState extends State<MesStoriesScreen> {
         foregroundColor: Colors.white,
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _envoiEnCours ? null : _publierStory,
+        onPressed: _publierStory,
         backgroundColor: MabokoCouleurs.secondaire,
-        icon: _envoiEnCours
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-              )
-            : const Icon(Icons.add_a_photo, color: Colors.white),
-        label: Text(
-          _envoiEnCours ? 'Publication…' : 'Publier',
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        icon: const Icon(Icons.add_circle_outline_rounded, color: Colors.white),
+        label: const Text(
+          'Nouvelle story',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
       ),
       body: _erreur != null
@@ -146,87 +129,110 @@ class _MesStoriesScreenState extends State<MesStoriesScreen> {
                   ? const EtatVide(
                       icone: Icons.auto_stories_outlined,
                       titre: 'Aucune story active',
-                      message:
-                          'Clique sur « Publier » en bas à droite pour ajouter '
-                          'ta première story. Elle sera visible 24 h.',
+                      message: 'Touchez « Nouvelle story » pour publier un texte, '
+                          'une photo ou une vidéo. Elle restera visible 24 h.',
                     )
-                  : GridView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
-                        childAspectRatio: 0.8,
+                  : RefreshIndicator(
+                      color: MabokoCouleurs.secondaire,
+                      onRefresh: _charger,
+                      child: GridView.builder(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 12,
+                          mainAxisSpacing: 12,
+                          childAspectRatio: 0.62,
+                        ),
+                        itemCount: _stories!.length,
+                        itemBuilder: (context, index) => _vignette(_stories![index], index),
                       ),
-                      itemCount: _stories!.length,
-                      itemBuilder: (context, index) {
-                        final story = _stories![index];
-
-                        return GestureDetector(
-                          onTap: () => _voirVues(story.id),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
-                              color: context.teinteMaboko,
-                              image: story.mediaUrl.isNotEmpty
-                                  ? DecorationImage(
-                                      image: NetworkImage(story.mediaUrl),
-                                      fit: BoxFit.cover,
-                                    )
-                                  : null,
-                            ),
-                            child: Stack(
-                              children: [
-                                // Bouton de suppression
-                                Positioned(
-                                  top: 6,
-                                  right: 6,
-                                  child: IconButton(
-                                    icon: const Icon(Icons.delete,
-                                        color: Colors.white),
-                                    style: IconButton.styleFrom(
-                                      backgroundColor: Colors.black45,
-                                    ),
-                                    onPressed: () => _supprimerStory(story.id),
-                                  ),
-                                ),
-                                // Badge « Vues » en bas
-                                Positioned(
-                                  bottom: 8,
-                                  left: 8,
-                                  right: 8,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: Colors.black54,
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: const Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.remove_red_eye,
-                                            color: Colors.white, size: 14),
-                                        SizedBox(width: 4),
-                                        Text(
-                                          'Vues',
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
                     ),
+    );
+  }
+
+  Widget _vignette(StoryItem story, int index) {
+    return GestureDetector(
+      onTap: () => _lire(index),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _apercu(story),
+            if (story.estVideo)
+              const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white70, size: 46)),
+            Positioned(
+              top: 6,
+              right: 6,
+              child: IconButton(
+                icon: const Icon(Icons.delete, color: Colors.white),
+                tooltip: 'Supprimer',
+                style: IconButton.styleFrom(backgroundColor: Colors.black45),
+                onPressed: () => _supprimerStory(story.id),
+              ),
+            ),
+            Positioned(
+              bottom: 8,
+              left: 8,
+              child: GestureDetector(
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => StoryVuesScreen(storyId: story.id)),
+                ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.remove_red_eye, color: Colors.white, size: 14),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${story.vuesCount}',
+                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _apercu(StoryItem story) {
+    if (story.estTexte) {
+      final valeur = int.tryParse((story.couleurFond ?? '#B35B28').replaceFirst('#', ''), radix: 16) ?? 0xB35B28;
+      return Container(
+        color: Color(0xFF000000 | valeur),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.all(12),
+        child: Text(
+          story.legende ?? '',
+          maxLines: 6,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+        ),
+      );
+    }
+
+    if (story.estVideo || story.mediaUrl.isEmpty) {
+      return Container(color: Colors.black87);
+    }
+
+    return Image.network(
+      story.mediaUrl,
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => Container(
+        color: context.teinteMaboko,
+        child: Icon(Icons.broken_image_outlined, color: context.bordureMaboko),
+      ),
     );
   }
 }

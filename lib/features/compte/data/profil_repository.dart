@@ -80,19 +80,24 @@ class ProfilRepository {
 
   /// Met à jour les informations du compte. Les champs vides sont ignorés
   /// plutôt qu'envoyés : effacer un nom par inadvertance n'a aucun intérêt.
-  Future<void> modifier({
+  ///
+  /// Renvoie vrai si l'équipe Maboko demande de justifier la modification
+  /// (comptes chauffeur).
+  Future<bool> modifier({
     required String nom,
     String? prenom,
     String? email,
     String? ville,
     String? quartier,
-  }) {
-    return api.patch('/compte', corps: {
+  }) async {
+    final reponse = await api.patch('/compte', corps: {
       'nom': nom,
       if (prenom != null && prenom.isNotEmpty) 'prenom': prenom,
       if (email != null && email.isNotEmpty) 'email': email,
       if (ville != null && ville.isNotEmpty) 'ville': ville,
       if (quartier != null && quartier.isNotEmpty) 'quartier': quartier,
     });
+
+    return reponse is Map<String, dynamic> && reponse['justificationDemandee'] == true;
   }
 }

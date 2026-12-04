@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/maboko_theme.dart';
 import '../../../core/widgets/choix_photo.dart';
+import '../../../core/widgets/choix_video.dart';
 import '../data/fil_repository.dart';
 
 /// Écran de création et partage d'une publication façon Instagram.
@@ -30,7 +31,11 @@ class _PublierPostScreenState extends State<PublierPostScreen> {
 
   final _formKey = GlobalKey<FormState>();
   final _descriptionCtrl = TextEditingController();
+  /// Photos et vidéo (une seule) au format base64 `data:...`.
   final List<String> _photos = [];
+
+  bool _estVideo(String media) => media.startsWith('data:video/');
+  bool get _aUneVideo => _photos.any(_estVideo);
   String _categorie = _categories.first;
   bool _envoiEnCours = false;
 
@@ -83,9 +88,24 @@ class _PublierPostScreenState extends State<PublierPostScreen> {
     setState(() => _photos.add(photo));
   }
 
+  Future<void> _ajouterVideo() async {
+    if (_aUneVideo) {
+      _informer('Une seule vidéo par publication.', MabokoCouleurs.accent);
+      return;
+    }
+    if (_photos.length >= _maxPhotos) {
+      _informer('Maximum $_maxPhotos médias par publication.', MabokoCouleurs.accent);
+      return;
+    }
+
+    final video = await choisirVideo(context);
+    if (video == null || !mounted) return;
+    setState(() => _photos.add(video.donnees));
+  }
+
   Future<void> _publier() async {
     if (_photos.isEmpty) {
-      _informer('Ajoutez au moins une photo pour publier.', MabokoCouleurs.danger);
+      _informer('Ajoutez au moins une photo ou une vidéo pour publier.', MabokoCouleurs.danger);
       return;
     }
 
@@ -246,7 +266,7 @@ class _PublierPostScreenState extends State<PublierPostScreen> {
               const Icon(Icons.photo_library_outlined, color: MabokoCouleurs.secondaire, size: 20),
               const SizedBox(width: 8),
               Text(
-                'Photos (${_photos.length}/$_maxPhotos)',
+                'Photos et vidéo (${_photos.length}/$_maxPhotos)',
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
               ),
             ],
@@ -275,7 +295,7 @@ class _PublierPostScreenState extends State<PublierPostScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Jusqu’à $_maxPhotos photos comme sur Instagram',
+                      'Jusqu’à $_maxPhotos photos, dont une vidéo de 30 s',
                       style: TextStyle(fontSize: 12, color: context.texteSecondaireMaboko),
                     ),
                   ],
@@ -312,17 +332,31 @@ class _PublierPostScreenState extends State<PublierPostScreen> {
                     );
                   }
 
-                  final octets = base64Decode(_photos[i].split(',').last);
+                  final media = _photos[i];
                   return Stack(
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(12),
-                        child: Image.memory(
-                          octets,
-                          width: 130,
-                          height: 130,
-                          fit: BoxFit.cover,
-                        ),
+                        child: _estVideo(media)
+                            ? Container(
+                                width: 130,
+                                height: 130,
+                                color: Colors.black87,
+                                child: const Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 38),
+                                    SizedBox(height: 6),
+                                    Text('Vidéo', style: TextStyle(color: Colors.white, fontSize: 12)),
+                                  ],
+                                ),
+                              )
+                            : Image.memory(
+                                base64Decode(media.split(',').last),
+                                width: 130,
+                                height: 130,
+                                fit: BoxFit.cover,
+                              ),
                       ),
                       Positioned(
                         top: 4,
@@ -354,12 +388,20 @@ class _PublierPostScreenState extends State<PublierPostScreen> {
                   label: const Text('Galerie'),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: _photos.length >= _maxPhotos ? null : _prendrePhoto,
                   icon: const Icon(Icons.photo_camera_rounded, size: 18),
                   label: const Text('Appareil'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _photos.length >= _maxPhotos || _aUneVideo ? null : _ajouterVideo,
+                  icon: const Icon(Icons.videocam_rounded, size: 18),
+                  label: const Text('Vidéo'),
                 ),
               ),
             ],

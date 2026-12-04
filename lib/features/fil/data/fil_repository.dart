@@ -8,6 +8,7 @@ class FilRepository {
     bool abonnements = false,
     int? artisanId,
     bool enregistres = false,
+    String? type, // 'photos' ou 'videos' (onglets du profil public)
   }) async {
     final reponse = await api.get(
       '/posts',
@@ -15,6 +16,7 @@ class FilRepository {
         if (abonnements) 'abonnements': '1',
         if (artisanId != null) 'artisan': '$artisanId',
         if (enregistres) 'enregistres': '1',
+        if (type != null) 'type': type,
       },
     );
 
@@ -69,10 +71,44 @@ class FilRepository {
 
   Future<void> supprimerPublication(int postId) => api.delete('/posts/$postId');
 
-  Future<void> publierStory({required String media, String? legende}) async {
+  /// Profil public façon Instagram (photo, bio, compteurs).
+  Future<ProfilPublic> profilPublic(int utilisateurId) async {
+    final reponse = await api.get('/profils/$utilisateurId');
+    return ProfilPublic.depuisJson((reponse as Map<String, dynamic>)['data'] as Map<String, dynamic>);
+  }
+
+  /// S'abonne à un membre, ou se désabonne. Renvoie le nouvel état.
+  Future<bool> basculerSuivi(int utilisateurId) async {
+    final reponse = await api.post('/suivre/$utilisateurId');
+    return (reponse as Map<String, dynamic>)['abonne'] as bool? ?? false;
+  }
+
+  /// Publie une story. [media] est une chaîne base64 (`data:image/...` ou
+  /// `data:video/...`), absente pour une story texte.
+  Future<void> publierStory({
+    TypeStory type = TypeStory.image,
+    String? media,
+    String? legende,
+    String? couleurFond,
+  }) async {
     await api.post('/stories', corps: {
-      'media_url': media,
-      if (legende != null && legende.isNotEmpty) 'legende': legende,
+      'type': type.name,
+      if (media != null) 'media_url': media,
+      if (legende != null && legende.trim().isNotEmpty) 'legende': legende.trim(),
+      if (couleurFond != null) 'couleur_fond': couleurFond,
     });
   }
+
+  /// Stories encore visibles de l'utilisateur connecté, avec leurs vues.
+  Future<List<StoryItem>> mesStories({AuteurPublication? auteur}) async {
+    final reponse = await api.get('/stories/me');
+    return ((reponse['data'] as List?) ?? [])
+        .map((s) => StoryItem.depuisJson(s as Map<String, dynamic>, auteur: auteur))
+        .toList();
+  }
+
+  /// Signale que la story a été regardée (l'auteur ne se compte pas).
+  Future<void> marquerVue(int storyId) => api.post('/stories/$storyId/vue');
+
+  Future<void> supprimerStory(int storyId) => api.delete('/stories/$storyId');
 }
