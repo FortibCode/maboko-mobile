@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../core/theme/maboko_theme.dart';
 import '../core/widgets/photo_profil.dart';
 import '../features/artisans/ui/favoris_screen.dart';
-import '../features/artisans/ui/fiche_artisan_screen.dart';
 import '../features/compte/data/profil_repository.dart';
 import '../features/compte/ui/modifier_profil_screen.dart';
 import '../features/compte/ui/moyens_paiement_screen.dart';
@@ -12,6 +11,7 @@ import '../features/demandes/ui/demandes_screen.dart';
 import '../features/messagerie/ui/conversations_screen.dart';
 import '../features/notifications/ui/notifications_screen.dart';
 import '../features/abonnement/ui/abonnement_screen.dart';
+import '../features/publicite/ui/booster_profil_screen.dart';
 import '../features/identite/ui/verification_identite_screen.dart';
 import '../features/tableau_bord/ui/tableau_bord_artisan_screen.dart';
 import 'a_propos_screen.dart';
@@ -78,8 +78,7 @@ class TiroirNavigation extends StatelessWidget {
                         const TableauBordArtisanScreen()),
                     _lien(context, Icons.photo_library_outlined, 'Mon portfolio',
                         const PortfolioScreen()),
-                    _lien(context, Icons.handyman_outlined, 'Mes métiers et ma zone',
-                        const FicheArtisanScreen(modification: true)),
+                    // Supprimé : 'Mes métiers et ma zone'
                   ],
 
                   const Divider(height: 20, indent: 16, endIndent: 16),
@@ -97,6 +96,8 @@ class TiroirNavigation extends StatelessWidget {
                   if (!estClient) ...[
                     _lien(context, Icons.workspace_premium_outlined, 'Mon abonnement',
                         const AbonnementScreen()),
+                    _lien(context, Icons.rocket_launch_outlined, 'Booster mon profil (Pub)',
+                        const BoosterProfilScreen()),
                     _lien(context, Icons.verified_user_outlined, 'Vérifier mon identité',
                         const VerificationIdentiteScreen()),
                   ],

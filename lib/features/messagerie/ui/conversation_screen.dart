@@ -6,11 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart' as rec;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/config/app_config.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/temps_reel/canal_reverb.dart';
 import '../../../core/theme/maboko_theme.dart';
+import '../../../core/widgets/choix_fichier.dart';
 import '../../../core/widgets/choix_photo.dart';
 import '../../../core/widgets/etats.dart';
 import '../data/messagerie_repository.dart';
@@ -271,6 +273,75 @@ class _ConversationScreenState extends State<ConversationScreen> {
     await _envoyer(media: photo);
   }
 
+  /// Pièce jointe : photo ou document, au choix.
+  Future<void> _joindre() async {
+    if (_envoiEnCours || _enregistrementEnCours) return;
+
+    final choix = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: context.surfaceMaboko,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 12),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined, color: MabokoCouleurs.secondaire),
+              title: const Text('Photo'),
+              onTap: () => Navigator.pop(ctx, 'photo'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.description_outlined, color: MabokoCouleurs.secondaire),
+              title: const Text('Document'),
+              subtitle: const Text('PDF, Word, Excel, PowerPoint… (10 Mo max)'),
+              onTap: () => Navigator.pop(ctx, 'document'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+
+    if (choix == 'photo') return _envoyerPhoto();
+    if (choix == 'document') return _envoyerDocument();
+  }
+
+  Future<void> _envoyerDocument() async {
+    final fichier = await choisirFichier(context);
+    if (fichier == null || !mounted) return;
+
+    final contenu = _saisie.text.trim();
+    setState(() => _envoiEnCours = true);
+    _saisie.clear();
+
+    try {
+      final message = await _repository.envoyerFichier(
+        widget.conversation.id,
+        fichier.donnees,
+        fichier.nom,
+        contenu: contenu,
+      );
+      if (!mounted) return;
+      setState(() {
+        _messages = [message, ..._messages];
+        _envoiEnCours = false;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _envoiEnCours = false;
+        _saisie.text = contenu;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message), backgroundColor: MabokoCouleurs.danger),
+      );
+    }
+  }
+
   Future<void> _envoyer({String? media}) async {
     final contenu = _saisie.text.trim();
     if ((contenu.isEmpty && media == null) || _envoiEnCours) return;
@@ -411,6 +482,12 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 borderRadius: BorderRadius.circular(10),
                 child: Image.network(message.mediaUrl!, fit: BoxFit.cover),
               ),
+            if (message.estFichier && message.mediaUrl != null)
+              _PieceJointe(
+                url: message.mediaUrl!,
+                nom: message.nomFichier ?? 'Document',
+                surFondColore: deMoi,
+              ),
             if (message.contenu != null && message.contenu!.isNotEmpty)
               Text(
                 message.contenu!,
@@ -461,10 +538,10 @@ class _ConversationScreenState extends State<ConversationScreen> {
               ),
             ),
             IconButton(
-              tooltip: 'Joindre une photo',
-              onPressed: _envoiEnCours ? null : _envoyerPhoto,
+              tooltip: 'Joindre une photo ou un document',
+              onPressed: _envoiEnCours ? null : _joindre,
               icon: Icon(
-                Icons.photo_camera_outlined,
+                Icons.attach_file_rounded,
                 color: _envoiEnCours
                     ? context.texteSecondaireMaboko
                     : MabokoCouleurs.secondaire,
@@ -696,6 +773,67 @@ class _LecteurAudioState extends State<_LecteurAudio> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Document joint dans une bulle : toucher l'ouvre (navigateur ou
+/// application adaptée du téléphone).
+class _PieceJointe extends StatelessWidget {
+  const _PieceJointe({required this.url, required this.nom, required this.surFondColore});
+
+  final String url;
+  final String nom;
+  final bool surFondColore;
+
+  IconData get _icone {
+    final n = nom.toLowerCase();
+    if (n.endsWith('.pdf')) return Icons.picture_as_pdf_rounded;
+    if (n.endsWith('.xls') || n.endsWith('.xlsx') || n.endsWith('.csv')) return Icons.table_chart_rounded;
+    if (n.endsWith('.ppt') || n.endsWith('.pptx')) return Icons.slideshow_rounded;
+    if (n.endsWith('.zip')) return Icons.folder_zip_rounded;
+    return Icons.description_rounded;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final couleur = surFondColore ? Colors.white : MabokoCouleurs.principale;
+
+    return InkWell(
+      onTap: () async {
+        final ouvert = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+        if (!ouvert && context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Impossible d’ouvrir ce document.'), backgroundColor: MabokoCouleurs.danger),
+          );
+        }
+      },
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: couleur.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(_icone, color: couleur, size: 26),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                nom,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: couleur, fontWeight: FontWeight.w600, fontSize: 13.5),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Icon(Icons.open_in_new_rounded, color: couleur, size: 16),
+          ],
+        ),
       ),
     );
   }

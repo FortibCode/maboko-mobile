@@ -4,13 +4,17 @@ import 'package:flutter/material.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/maboko_theme.dart';
+import '../../../core/widgets/bandeau_alerte.dart';
 import '../../../core/widgets/etats.dart';
 import '../../../services/notification_service.dart';
 import '../../chauffeurs/data/service_suivi_gps.dart';
 import '../data/course_repository.dart';
 import '../models/course.dart';
+import 'activite_chauffeur.dart';
+import 'bandeau_justification.dart';
 import 'course_chauffeur_screen.dart';
 import 'fiche_chauffeur_screen.dart';
+import 'historique_chauffeur_screen.dart';
 
 /// Accueil du chauffeur (§5.3.1 et §5.3.4).
 class ChauffeurAccueilScreen extends StatefulWidget {
@@ -375,6 +379,36 @@ class _ChauffeurAccueilScreenState extends State<ChauffeurAccueilScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         children: [
+          if (etat.estRefuse) ...[
+            BandeauAlerte.refus(
+              motif: etat.motifRefus,
+              libelleAction: 'Corriger mon dossier',
+              onAction: () async {
+                final depose = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute(builder: (_) => const FicheChauffeurScreen()),
+                );
+                if (depose == true) await _charger(premiereFois: true);
+              },
+            ),
+            const SizedBox(height: 12),
+          ] else if (etat.enAttenteValidation) ...[
+            const BandeauAlerte(
+              titre: 'Dossier en cours de vérification',
+              message: 'L’équipe Maboko vérifie votre permis et votre véhicule. '
+                  'Vous serez notifié dès que c’est fait.',
+              couleur: MabokoCouleurs.accent,
+              icone: Icons.hourglass_top_rounded,
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (etat.justificationAttendue != null) ...[
+            BandeauJustification(
+              justification: etat.justificationAttendue!,
+              onRetour: () => _charger(premiereFois: true),
+            ),
+            const SizedBox(height: 12),
+          ],
           _basculeDisponibilite(etat),
           const SizedBox(height: 16),
           if (_courseEnCours != null) ...[
@@ -384,6 +418,16 @@ class _ChauffeurAccueilScreenState extends State<ChauffeurAccueilScreen> {
           _revenusDuJour(),
           const SizedBox(height: 16),
           _sectionPropositions(etat),
+          if (_revenus != null) ...[
+            const SizedBox(height: 20),
+            ActiviteChauffeur(
+              revenus: _revenus!,
+              onVoirHistorique: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const HistoriqueChauffeurScreen()),
+              ),
+            ),
+          ],
         ],
       ),
     );

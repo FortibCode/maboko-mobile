@@ -23,10 +23,67 @@ class Compteurs {
       );
 }
 
+/// Indicateurs d'activité détaillés de l'artisan.
+class PerformanceArtisan {
+  const PerformanceArtisan({
+    this.tauxAcceptation,
+    this.refusees = 0,
+    this.annulees = 0,
+    this.termineesMois = 0,
+    this.termineesMoisPrecedent = 0,
+    this.revenusMoisPrecedent = 0,
+    this.panierMoyen = 0,
+  });
+
+  /// En pourcentage ; null tant qu'aucune demande n'a été acceptée ni refusée.
+  final int? tauxAcceptation;
+  final int refusees;
+  final int annulees;
+  final int termineesMois;
+  final int termineesMoisPrecedent;
+  final double revenusMoisPrecedent;
+  final double panierMoyen;
+
+  factory PerformanceArtisan.depuisJson(Map<String, dynamic>? json) => PerformanceArtisan(
+        tauxAcceptation: json?['tauxAcceptation'] as int?,
+        refusees: json?['refusees'] as int? ?? 0,
+        annulees: json?['annulees'] as int? ?? 0,
+        termineesMois: json?['termineesMois'] as int? ?? 0,
+        termineesMoisPrecedent: json?['termineesMoisPrecedent'] as int? ?? 0,
+        revenusMoisPrecedent: (json?['revenusMoisPrecedent'] as num?)?.toDouble() ?? 0,
+        panierMoyen: (json?['panierMoyen'] as num?)?.toDouble() ?? 0,
+      );
+}
+
+/// Audience de l'artisan sur le fil d'actualité.
+class VisibiliteArtisan {
+  const VisibiliteArtisan({
+    this.abonnes = 0,
+    this.publications = 0,
+    this.likesRecus = 0,
+    this.commentairesRecus = 0,
+    this.storiesActives = 0,
+    this.vuesStories = 0,
+  });
+
+  final int abonnes;
+  final int publications;
+  final int likesRecus;
+  final int commentairesRecus;
+  final int storiesActives;
+  final int vuesStories;
+
+  factory VisibiliteArtisan.depuisJson(Map<String, dynamic>? json) => VisibiliteArtisan(
+        abonnes: json?['abonnes'] as int? ?? 0,
+        publications: json?['publications'] as int? ?? 0,
+        likesRecus: json?['likesRecus'] as int? ?? 0,
+        commentairesRecus: json?['commentairesRecus'] as int? ?? 0,
+        storiesActives: json?['storiesActives'] as int? ?? 0,
+        vuesStories: json?['vuesStories'] as int? ?? 0,
+      );
+}
+
 /// Tableau de bord du compte connecté (§5.1.10 et §5.2.1).
-///
-/// Un seul modèle pour les deux rôles : l'API renvoie la forme adaptée,
-/// les champs sans objet restent à leur valeur par défaut.
 class TableauBord {
   const TableauBord({
     required this.role,
@@ -44,6 +101,12 @@ class TableauBord {
     this.plan,
     this.planFinLe,
     this.dernieresDemandes = const [],
+    this.performance = const PerformanceArtisan(),
+    this.visibilite = const VisibiliteArtisan(),
+    this.repartitionNotes = const {},
+    this.derniersAvis = const [],
+    this.statutValidation,
+    this.motifRefus,
   });
 
   final String role;
@@ -58,8 +121,6 @@ class TableauBord {
   // Artisan
   final double revenusTotal;
   final double revenusMois;
-
-  /// Douze mois glissants, pour le suivi graphique (§5.2.4).
   final List<({String mois, double total})> revenusParMois;
   final double noteMoyenne;
   final int nbAvis;
@@ -69,11 +130,28 @@ class TableauBord {
 
   final List<Demande> dernieresDemandes;
 
+  // Artisan — détail
+  final PerformanceArtisan performance;
+  final VisibiliteArtisan visibilite;
+
+  /// Nombre d'avis par note, de 5 à 1 étoile.
+  final Map<int, int> repartitionNotes;
+  final List<Avis> derniersAvis;
+
+  /// Validation de la fiche par l'administrateur, et motif s'il l'a refusée.
+  final String? statutValidation;
+  final String? motifRefus;
+
+  bool get estRefuse => statutValidation == 'rejete';
+
   bool get estArtisan => role == 'artisan';
 
   factory TableauBord.depuisJson(Map<String, dynamic> json) {
     final revenus = json['revenus'] as Map<String, dynamic>?;
     final abonnement = json['abonnement'] as Map<String, dynamic>?;
+    final reputation = json['reputation'] as Map<String, dynamic>?;
+    final validation = json['validation'] as Map<String, dynamic>?;
+    final repartition = reputation?['repartition'] as Map<String, dynamic>?;
 
     return TableauBord(
       role: json['role'] as String? ?? 'client',
@@ -87,7 +165,6 @@ class TableauBord {
       revenusTotal: (revenus?['total'] as num?)?.toDouble() ?? 0,
       revenusParMois: ((revenus?['parMois'] as List?) ?? []).map((m) {
         final entree = m as Map<String, dynamic>;
-
         return (
           mois: entree['mois'] as String? ?? '',
           total: (entree['total'] as num?)?.toDouble() ?? 0,
@@ -103,6 +180,16 @@ class TableauBord {
       planFinLe: abonnement?['finLe'] as String?,
       dernieresDemandes: ((json['dernieresDemandes'] as List?) ?? [])
           .map((d) => Demande.depuisJson(d as Map<String, dynamic>))
+          .toList(),
+      performance: PerformanceArtisan.depuisJson(json['performance'] as Map<String, dynamic>?),
+      visibilite: VisibiliteArtisan.depuisJson(json['visibilite'] as Map<String, dynamic>?),
+      repartitionNotes: {
+        for (var note = 5; note >= 1; note--) note: (repartition?['$note'] as num?)?.toInt() ?? 0,
+      },
+      statutValidation: validation?['statut'] as String?,
+      motifRefus: validation?['motifRefus'] as String?,
+      derniersAvis: ((reputation?['derniersAvis'] as List?) ?? [])
+          .map((a) => Avis.depuisJson(a as Map<String, dynamic>))
           .toList(),
     );
   }

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/maboko_theme.dart';
-import '../../artisans/ui/fiche_artisan_screen.dart';
 import '../data/comptes_repository.dart';
 import 'associer_compte_screen.dart';
 import 'modifier_profil_screen.dart';
@@ -21,7 +20,7 @@ class GererComptesScreen extends StatefulWidget {
   State<GererComptesScreen> createState() => _GererComptesScreenState();
 }
 
-enum _Action { ouvrir, modifierProfil, modifierFiche, principal, retirer, supprimer }
+enum _Action { ouvrir, modifierProfil, principal, retirer, supprimer }
 
 class _GererComptesScreenState extends State<GererComptesScreen> {
   static const _depot = ComptesRepository();
@@ -68,12 +67,6 @@ class _GererComptesScreenState extends State<GererComptesScreen> {
         await basculerVersCompte(context, compte);
       case _Action.modifierProfil:
         await Navigator.push(context, MaterialPageRoute(builder: (_) => const ModifierProfilScreen()));
-        _recharger();
-      case _Action.modifierFiche:
-        await Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const FicheArtisanScreen(modification: true)),
-        );
         _recharger();
       case _Action.principal:
         final motDePasse = await _demanderMotDePasse(
@@ -222,7 +215,6 @@ class _GererComptesScreenState extends State<GererComptesScreen> {
         // Les écrans de modification agissent sur le compte ouvert.
         if (compte.estActif) ...[
           const PopupMenuItem(value: _Action.modifierProfil, child: Text('Modifier le nom et la photo')),
-          const PopupMenuItem(value: _Action.modifierFiche, child: Text('Modifier métiers et zone')),
         ],
         if (!compte.estPrincipal) ...[
           const PopupMenuItem(value: _Action.principal, child: Text('Définir comme compte principal')),

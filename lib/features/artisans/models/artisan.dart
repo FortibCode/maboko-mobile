@@ -67,6 +67,8 @@ class Artisan {
     this.avis = const [],
     this.plan,
     this.distanceKm,
+    this.estSponsorise = false,
+    this.estFavori = false,
   });
 
   /// Identifiant de la fiche artisan.
@@ -99,8 +101,34 @@ class Artisan {
   final List<Avis> avis;
   final String? plan;
   final double? distanceKm;
+  final bool estSponsorise;
+  final bool estFavori;
 
-  bool get estMisEnAvant => plan != null && plan != 'gratuit';
+  bool get estMisEnAvant => estSponsorise || (plan != null && plan != 'gratuit');
+
+  Artisan copierAvec({bool? estFavori}) => Artisan(
+        id: id,
+        utilisateurId: utilisateurId,
+        nomComplet: nomComplet,
+        specialite: specialite,
+        bio: bio,
+        avatarUrl: avatarUrl,
+        adresse: adresse,
+        zoneIntervention: zoneIntervention,
+        quartier: quartier,
+        noteMoyenne: noteMoyenne,
+        nbAvis: nbAvis,
+        nbMissionsTerminees: nbMissionsTerminees,
+        metiers: metiers,
+        metiersSlugs: metiersSlugs,
+        rayonKm: rayonKm,
+        badges: badges,
+        avis: avis,
+        plan: plan,
+        distanceKm: distanceKm,
+        estSponsorise: estSponsorise,
+        estFavori: estFavori ?? this.estFavori,
+      );
 
   factory Artisan.depuisJson(Map<String, dynamic> json) {
     final utilisateur = json['utilisateur'] as Map<String, dynamic>?;
@@ -135,6 +163,8 @@ class Artisan {
           .toList(),
       plan: json['plan'] as String?,
       distanceKm: (json['distanceKm'] as num?)?.toDouble(),
+      estSponsorise: json['estSponsorise'] as bool? ?? false,
+      estFavori: json['estFavori'] as bool? ?? false,
     );
   }
 }

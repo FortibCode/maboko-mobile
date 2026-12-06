@@ -75,7 +75,7 @@ class _ModifierProfilScreenState extends State<ModifierProfilScreen> {
     setState(() => _envoi = true);
 
     try {
-      await _depot.modifier(
+      final justificationDemandee = await _depot.modifier(
         nom: _nom.text.trim(),
         prenom: _prenom.text.trim(),
         email: _email.text.trim(),
@@ -85,9 +85,15 @@ class _ModifierProfilScreenState extends State<ModifierProfilScreen> {
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Profil mis à jour.'),
-          backgroundColor: MabokoCouleurs.succes,
+        SnackBar(
+          content: Text(
+            justificationDemandee
+                ? 'Profil mis à jour. L’équipe Maboko vous demande de justifier '
+                    'cette modification : répondez-lui dans Messages.'
+                : 'Profil mis à jour.',
+          ),
+          backgroundColor: justificationDemandee ? MabokoCouleurs.accent : MabokoCouleurs.succes,
+          duration: Duration(seconds: justificationDemandee ? 6 : 3),
         ),
       );
       Navigator.pop(context, true);

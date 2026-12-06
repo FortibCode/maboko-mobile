@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -11,11 +12,17 @@ import '../models/course.dart';
 import 'suivi_course_screen.dart';
 import 'widgets_carte.dart';
 
-/// Réservation d'une course (§5.1.8) : point de départ, destination,
-/// choix entre moto et voiture, estimation du tarif, puis recherche d'un
-/// chauffeur disponible à proximité.
+/// Réservation d'une course (§5.1.8) :
+/// - point de départ & destination
+/// - choix entre moto et voiture
+/// - heure de la course (maintenant ou heure choisie)
+/// - prix libre choisi et publié par le client (plus de calcul automatique).
 class ReservationCourseScreen extends StatefulWidget {
-  const ReservationCourseScreen({super.key});
+  const ReservationCourseScreen({super.key, this.suiteDe});
+
+  /// Double course : la nouvelle course part de l'arrivée de celle-ci, avec
+  /// le même chauffeur et un nouveau prix proposé par le client.
+  final Course? suiteDe;
 
   @override
   State<ReservationCourseScreen> createState() => _ReservationCourseScreenState();
@@ -30,27 +37,47 @@ class _ReservationCourseScreenState extends State<ReservationCourseScreen> {
   final _controleurCarte = MapController();
   final _adresseDepart = TextEditingController(text: 'Ma position');
   final _adresseArrivee = TextEditingController();
+  final _prixCtrl = TextEditingController();
 
   LatLng? _depart;
   LatLng? _arrivee;
   String _typeVehicule = 'moto';
-  EstimationCourse? _estimation;
+  DateTime? _heureSouhaitee;
 
   bool _localisationEnCours = true;
-  bool _estimationEnCours = false;
   bool _reservationEnCours = false;
   String? _messageLocalisation;
+
+  bool get _estSuite => widget.suiteDe != null;
 
   @override
   void initState() {
     super.initState();
-    _localiser();
+
+    final suite = widget.suiteDe;
+    if (suite != null) {
+      // Le départ est l'arrivée de la course en cours : rien à localiser.
+      _depart = LatLng(suite.arrivee.latitude, suite.arrivee.longitude);
+      _adresseDepart.text = suite.arrivee.adresse.isEmpty ? 'Fin de la course précédente' : suite.arrivee.adresse;
+      _typeVehicule = suite.typeVehicule;
+      _localisationEnCours = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _controleurCarte.move(_depart!, 14);
+      });
+    } else {
+      _localiser();
+    }
+
+    _prixCtrl.addListener(() {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
   void dispose() {
     _adresseDepart.dispose();
     _adresseArrivee.dispose();
+    _prixCtrl.dispose();
     super.dispose();
   }
 
@@ -84,46 +111,65 @@ class _ReservationCourseScreenState extends State<ReservationCourseScreen> {
           _adresseArrivee.text = 'Point sur la carte';
         }
       }
-      _estimation = null;
     });
-
-    _estimer();
   }
 
-  Future<void> _estimer() async {
-    if (_depart == null || _arrivee == null) return;
+  Future<void> _choisirHeure() async {
+    final maintenant = DateTime.now();
+    final heure = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_heureSouhaitee ?? maintenant.add(const Duration(minutes: 15))),
+      helpText: 'Heure souhaitée pour la course',
+    );
 
-    setState(() => _estimationEnCours = true);
+    if (heure == null || !mounted) return;
 
-    try {
-      final estimation = await _repository.estimer(
-        departLat: _depart!.latitude,
-        departLng: _depart!.longitude,
-        arriveeLat: _arrivee!.latitude,
-        arriveeLng: _arrivee!.longitude,
-        typeVehicule: _typeVehicule,
-      );
+    var candidate = DateTime(
+      maintenant.year,
+      maintenant.month,
+      maintenant.day,
+      heure.hour,
+      heure.minute,
+    );
 
-      if (!mounted) return;
-      setState(() {
-        _estimation = estimation;
-        _estimationEnCours = false;
-      });
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() => _estimationEnCours = false);
-      _informer(e.message, MabokoCouleurs.danger);
+    // Si l'heure choisie est déjà passée aujourd'hui, on la planifie pour demain.
+    if (candidate.isBefore(maintenant)) {
+      candidate = candidate.add(const Duration(days: 1));
     }
+
+    setState(() => _heureSouhaitee = candidate);
+  }
+
+  String _libelleHeure(DateTime h) {
+    final maintenant = DateTime.now();
+    final hh = h.hour.toString().padLeft(2, '0');
+    final mm = h.minute.toString().padLeft(2, '0');
+    if (h.year == maintenant.year && h.month == maintenant.month && h.day == maintenant.day) {
+      return 'Aujourd’hui à $hh:$mm';
+    }
+    return 'Demain à $hh:$mm';
+  }
+
+  double? get _prixSaisi {
+    final brut = _prixCtrl.text.replaceAll(' ', '').trim();
+    return double.tryParse(brut);
   }
 
   Future<void> _reserver() async {
     if (_depart == null || _arrivee == null) {
       _informer('Indiquez votre destination sur la carte.', MabokoCouleurs.danger);
+      return;
+    }
 
+    final prix = _prixSaisi;
+    if (prix == null || prix < 100) {
+      _informer('Proposez votre prix (minimum 100 FCFA).', MabokoCouleurs.danger);
       return;
     }
 
     setState(() => _reservationEnCours = true);
+
+    if (_estSuite) return _proposerSuite(prix);
 
     try {
       final resultat = await _repository.reserver(
@@ -134,6 +180,8 @@ class _ReservationCourseScreenState extends State<ReservationCourseScreen> {
         arriveeLat: _arrivee!.latitude,
         arriveeLng: _arrivee!.longitude,
         typeVehicule: _typeVehicule,
+        prixClient: prix,
+        heureSouhaitee: _heureSouhaitee,
       );
 
       if (!mounted) return;
@@ -157,6 +205,35 @@ class _ReservationCourseScreenState extends State<ReservationCourseScreen> {
     }
   }
 
+  /// Double course : même chauffeur, nouveau trajet, nouveau prix.
+  Future<void> _proposerSuite(double prix) async {
+    try {
+      final resultat = await _repository.continuer(
+        courseId: widget.suiteDe!.id,
+        lieuDepart: _adresseDepart.text.trim(),
+        departLat: _depart!.latitude,
+        departLng: _depart!.longitude,
+        lieuArrivee: _adresseArrivee.text.trim().isEmpty ? 'Destination' : _adresseArrivee.text.trim(),
+        arriveeLat: _arrivee!.latitude,
+        arriveeLng: _arrivee!.longitude,
+        prixClient: prix,
+        heureSouhaitee: _heureSouhaitee,
+      );
+      if (!mounted) return;
+      setState(() => _reservationEnCours = false);
+      _informer(resultat.message, MabokoCouleurs.succes);
+
+      await Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => SuiviCourseScreen(courseId: resultat.course.id)),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _reservationEnCours = false);
+      _informer(e.message, MabokoCouleurs.danger);
+    }
+  }
+
   void _informer(String message, Color couleur) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), backgroundColor: couleur),
@@ -168,7 +245,7 @@ class _ReservationCourseScreenState extends State<ReservationCourseScreen> {
     return Scaffold(
       backgroundColor: context.fondMaboko,
       appBar: AppBar(
-        title: const Text('Allô Chauffeur'),
+        title: Text(_estSuite ? 'Continuer avec ce chauffeur' : 'Allô Chauffeur'),
         backgroundColor: MabokoCouleurs.secondaire,
         foregroundColor: Colors.white,
         elevation: 0,
@@ -249,6 +326,8 @@ class _ReservationCourseScreenState extends State<ReservationCourseScreen> {
   }
 
   Widget _panneau() {
+    final pret = _arrivee != null && _prixSaisi != null && _prixSaisi! >= 100;
+
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       decoration: BoxDecoration(
@@ -263,22 +342,99 @@ class _ReservationCourseScreenState extends State<ReservationCourseScreen> {
             _champAdresse(_adresseDepart, 'Départ', Icons.trip_origin, MabokoCouleurs.principale),
             const SizedBox(height: 8),
             _champAdresse(_adresseArrivee, 'Destination', Icons.place, MabokoCouleurs.secondaire),
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
             Row(
               children: [
-                Expanded(child: _choixVehicule('moto', 'Moto', Icons.two_wheeler)),
-                const SizedBox(width: 10),
-                Expanded(child: _choixVehicule('voiture', 'Voiture', Icons.directions_car)),
+                Expanded(
+                  child: TextField(
+                    controller: _prixCtrl,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                    decoration: InputDecoration(
+                      labelText: 'Votre prix (FCFA) *',
+                      hintText: 'Ex. : 1500',
+                      prefixIcon: const Icon(Icons.payments_outlined, color: MabokoCouleurs.secondaire, size: 20),
+                      suffixText: 'FCFA',
+                      isDense: true,
+                      filled: true,
+                      fillColor: context.teinteMaboko,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                InkWell(
+                  onTap: _choisirHeure,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+                    decoration: BoxDecoration(
+                      color: _heureSouhaitee != null
+                          ? MabokoCouleurs.secondaire.withValues(alpha: 0.14)
+                          : context.teinteMaboko,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: _heureSouhaitee != null ? MabokoCouleurs.secondaire : Colors.transparent,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.access_time_rounded,
+                          size: 18,
+                          color: _heureSouhaitee != null
+                              ? MabokoCouleurs.secondaire
+                              : context.texteSecondaireMaboko,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          _heureSouhaitee == null ? 'Maintenant' : _libelleHeure(_heureSouhaitee!),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: _heureSouhaitee != null ? MabokoCouleurs.secondaire : null,
+                          ),
+                        ),
+                        if (_heureSouhaitee != null) ...[
+                          const SizedBox(width: 4),
+                          GestureDetector(
+                            onTap: () => setState(() => _heureSouhaitee = null),
+                            child: const Icon(Icons.close, size: 15, color: MabokoCouleurs.secondaire),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 14),
-            _resume(),
+            const SizedBox(height: 12),
+            // Double course : même chauffeur, donc même véhicule.
+            if (!_estSuite)
+              Row(
+                children: [
+                  Expanded(child: _choixVehicule('moto', 'Moto', Icons.two_wheeler)),
+                  const SizedBox(width: 10),
+                  Expanded(child: _choixVehicule('voiture', 'Voiture', Icons.directions_car)),
+                ],
+              )
+            else
+              Text(
+                'Même chauffeur, même véhicule. Touchez la carte pour la nouvelle destination '
+                'et proposez votre prix.',
+                style: TextStyle(fontSize: 12.5, color: context.texteSecondaireMaboko),
+              ),
             const SizedBox(height: 14),
             SizedBox(
               height: 52,
               width: double.infinity,
               child: ElevatedButton.icon(
-                onPressed: _reservationEnCours || _arrivee == null ? null : _reserver,
+                onPressed: _reservationEnCours || !pret ? null : _reserver,
                 icon: _reservationEnCours
                     ? const SizedBox(
                         width: 20,
@@ -287,7 +443,9 @@ class _ReservationCourseScreenState extends State<ReservationCourseScreen> {
                       )
                     : const Icon(Icons.local_taxi_rounded),
                 label: Text(
-                  _reservationEnCours ? 'Recherche…' : 'Chercher un chauffeur',
+                  _reservationEnCours
+                      ? 'Publication…'
+                      : (_estSuite ? 'Proposer la suite au chauffeur' : 'Publier la course'),
                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
@@ -326,16 +484,10 @@ class _ReservationCourseScreenState extends State<ReservationCourseScreen> {
     final actif = _typeVehicule == valeur;
 
     return InkWell(
-      onTap: () {
-        setState(() {
-          _typeVehicule = valeur;
-          _estimation = null;
-        });
-        _estimer();
-      },
+      onTap: () => setState(() => _typeVehicule = valeur),
       borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12),
+        padding: const EdgeInsets.symmetric(vertical: 11),
         decoration: BoxDecoration(
           color: actif ? MabokoCouleurs.secondaire.withValues(alpha: 0.12) : context.teinteMaboko,
           borderRadius: BorderRadius.circular(12),
@@ -358,60 +510,6 @@ class _ReservationCourseScreenState extends State<ReservationCourseScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _resume() {
-    if (_estimationEnCours) {
-      return const SizedBox(
-        height: 22,
-        child: Center(
-          child: SizedBox(
-            width: 18,
-            height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2, color: MabokoCouleurs.secondaire),
-          ),
-        ),
-      );
-    }
-
-    final estimation = _estimation;
-
-    if (estimation == null) {
-      return SizedBox(
-        height: 22,
-        child: Text(
-          'Choisissez une destination pour voir le tarif.',
-          style: TextStyle(fontSize: 12.5, color: context.texteSecondaireMaboko),
-        ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: context.teinteMaboko,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                formaterFcfa(estimation.tarif),
-                style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
-              ),
-              Text(
-                '${estimation.distanceKm.toStringAsFixed(1)} km · environ ${estimation.dureeMin} min',
-                style: TextStyle(fontSize: 12, color: context.texteSecondaireMaboko),
-              ),
-            ],
-          ),
-          const Icon(Icons.receipt_long_outlined, color: MabokoCouleurs.secondaire),
-        ],
       ),
     );
   }

@@ -1,7 +1,15 @@
 import 'package:flutter/material.dart';
 
+import 'package:flutter/services.dart';
+
+import '../../../core/network/api_exception.dart';
 import '../../../core/theme/maboko_theme.dart';
+import '../../../core/widgets/choix_photo.dart';
 import '../../../core/widgets/etats.dart';
+import '../../../core/widgets/photo_profil.dart';
+import '../../compte/data/profil_repository.dart';
+import '../../compte/ui/modifier_profil_screen.dart';
+import 'bandeau_justification.dart';
 import '../../../services/storage_service.dart';
 import '../data/course_repository.dart';
 import '../models/course.dart';
@@ -26,6 +34,10 @@ class _ProfilChauffeurScreenState extends State<ProfilChauffeurScreen> {
 
   EtatChauffeur? _fiche;
   RevenusChauffeur? _revenus;
+
+  /// Profil serveur : matricule MBK, photo, coordonnées à jour.
+  ProfilUtilisateur? _profil;
+  bool _envoiPhoto = false;
   String? _nom;
   String? _email;
   String? _telephone;
@@ -53,8 +65,16 @@ class _ProfilChauffeurScreenState extends State<ProfilChauffeurScreen> {
         StorageService.getUserTelephone(),
       ]);
 
+      ProfilUtilisateur? profil;
+      try {
+        profil = await const ProfilRepository().moi();
+      } on ApiException {
+        // Hors ligne : on garde les informations du téléphone.
+      }
+
       if (!mounted) return;
       setState(() {
+        _profil = profil ?? _profil;
         _fiche = resultats[0] as EtatChauffeur;
         _revenus = resultats[1] as RevenusChauffeur;
         _nom = resultats[2] as String?;
@@ -139,6 +159,29 @@ class _ProfilChauffeurScreenState extends State<ProfilChauffeurScreen> {
         _enTete(),
         const SizedBox(height: 16),
 
+        if (fiche?.justificationAttendue != null) ...[
+          BandeauJustification(justification: fiche!.justificationAttendue!, onRetour: _charger),
+          const SizedBox(height: 16),
+        ],
+
+        _carteMatricule(),
+
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: _modifierProfil,
+            icon: const Icon(Icons.edit_outlined, size: 19),
+            label: const Text('Modifier mon profil', style: TextStyle(fontWeight: FontWeight.bold)),
+            style: FilledButton.styleFrom(
+              backgroundColor: MabokoCouleurs.secondaire,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 13),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+
         if (fiche?.ficheManquante ?? false)
           _bandeauFicheManquante()
         else ...[
@@ -188,7 +231,7 @@ class _ProfilChauffeurScreenState extends State<ProfilChauffeurScreen> {
 
   Widget _enTete() {
     final fiche = _fiche;
-    final initiales = (_nom ?? 'CH').trim().split(RegExp(r'\s+')).take(2).map((m) => m.isEmpty ? '' : m[0]).join().toUpperCase();
+    final initiales = _nomAffiche.trim().split(RegExp(r'\s+')).take(2).map((m) => m.isEmpty ? '' : m[0]).join().toUpperCase();
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -202,27 +245,39 @@ class _ProfilChauffeurScreenState extends State<ProfilChauffeurScreen> {
       ),
       child: Row(
         children: [
-          Container(
-            width: 60,
-            height: 60,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.15),
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white.withValues(alpha: 0.25), width: 2),
+          if (_envoiPhoto)
+            const SizedBox(
+              width: 60,
+              height: 60,
+              child: Center(child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5)),
+            )
+          else if (_profil?.avatarUrl?.isNotEmpty == true)
+            PhotoProfil(url: _profil!.avatarUrl, nom: _nomAffiche, taille: 60, onModifier: _changerPhoto)
+          else
+            GestureDetector(
+              onTap: _changerPhoto,
+              child: Container(
+                width: 60,
+                height: 60,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.25), width: 2),
+                ),
+                child: Text(
+                  initiales.isEmpty ? 'CH' : initiales,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
+                ),
+              ),
             ),
-            child: Text(
-              initiales.isEmpty ? 'CH' : initiales,
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
-            ),
-          ),
           const SizedBox(width: 16),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _nom ?? 'Chauffeur',
+                  _nomAffiche,
                   style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 4),
@@ -311,6 +366,191 @@ class _ProfilChauffeurScreenState extends State<ProfilChauffeurScreen> {
     );
   }
 
+  String get _nomAffiche {
+    final serveur = _profil?.nomComplet.trim();
+    if (serveur != null && serveur.isNotEmpty) return serveur;
+    return _nom ?? 'Chauffeur';
+  }
+
+  /// Toute modification se justifie : on le dit avant, pas après.
+  Future<bool> _avertirJustification() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Modifier votre profil ?'),
+        content: const Text(
+          'Chaque modification de votre profil est signalée à l’équipe Maboko. '
+          'Elle vous demandera pourquoi par message, et vous devrez vous justifier.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: MabokoCouleurs.secondaire),
+            child: const Text('Continuer'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  Future<void> _modifierProfil() async {
+    final choix = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: context.surfaceMaboko,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 12),
+            ListTile(
+              leading: const Icon(Icons.person_outline_rounded, color: MabokoCouleurs.secondaire),
+              title: const Text('Nom, email et ville'),
+              onTap: () => Navigator.pop(ctx, 'infos'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined, color: MabokoCouleurs.secondaire),
+              title: const Text('Photo de profil'),
+              onTap: () => Navigator.pop(ctx, 'photo'),
+            ),
+            if (!(_fiche?.ficheManquante ?? true))
+              ListTile(
+                leading: const Icon(Icons.directions_car_outlined, color: MabokoCouleurs.secondaire),
+                title: const Text('Véhicule, plaque et permis'),
+                onTap: () => Navigator.pop(ctx, 'vehicule'),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (choix == null || !mounted) return;
+
+    if (choix == 'photo') return _changerPhoto();
+    if (!await _avertirJustification() || !mounted) return;
+
+    if (choix == 'infos') {
+      await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const ModifierProfilScreen()));
+    } else {
+      await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(builder: (_) => FicheChauffeurScreen(existante: _fiche)),
+      );
+    }
+    if (mounted) await _charger();
+  }
+
+  Future<void> _changerPhoto() async {
+    // Ajouter une première photo complète le profil ; la remplacer est une
+    // modification à justifier.
+    if (_profil?.avatarUrl?.isNotEmpty == true && !await _avertirJustification()) return;
+    if (!mounted) return;
+
+    final photo = await choisirPhoto(context);
+    if (photo == null || !mounted) return;
+
+    setState(() => _envoiPhoto = true);
+    try {
+      await const ProfilRepository().enregistrerPhoto(photo);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Photo mise à jour.'), backgroundColor: MabokoCouleurs.succes),
+      );
+      await _charger();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message), backgroundColor: MabokoCouleurs.danger),
+      );
+    } finally {
+      if (mounted) setState(() => _envoiPhoto = false);
+    }
+  }
+
+  /// Carte Maboko avec l'identifiant unique du chauffeur (MBK-CHA-…),
+  /// comme celle des artisans.
+  Widget _carteMatricule() {
+    final matricule = _profil?.matricule;
+    if (matricule == null) return const SizedBox.shrink();
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [MabokoCouleurs.principale, MabokoCouleurs.secondaire],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: MabokoCouleurs.principale.withValues(alpha: 0.3),
+            blurRadius: 10,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'CARTE MABOKO',
+                style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 2),
+              ),
+              Icon(Icons.local_taxi_rounded, color: MabokoCouleurs.accent, size: 24),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Text(
+            _nomAffiche,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 4),
+          const Text('Chauffeur Allô Chauffeur', style: TextStyle(color: Colors.white70, fontSize: 14)),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Expanded(
+                child: SelectableText(
+                  matricule,
+                  style: const TextStyle(
+                    color: MabokoCouleurs.accent,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 3,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Copier mon identifiant',
+                icon: const Icon(Icons.copy_rounded, color: Colors.white70, size: 20),
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: matricule));
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Identifiant copié.'), backgroundColor: MabokoCouleurs.succes),
+                  );
+                },
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _carteVehicule(EtatChauffeur fiche) {
     return _carte(
       titre: 'Véhicule',
@@ -348,9 +588,13 @@ class _ProfilChauffeurScreenState extends State<ProfilChauffeurScreen> {
     return _carte(
       titre: 'Coordonnées',
       enfants: [
-        _ligneEmpilee('Téléphone', _telephone ?? '—', Icons.phone_outlined),
+        _ligneEmpilee('Téléphone', _profil?.telephone ?? _telephone ?? '—', Icons.phone_outlined),
         const SizedBox(height: 12),
-        _ligneEmpilee('E-mail', _email ?? '—', Icons.mail_outline_rounded),
+        _ligneEmpilee('E-mail', _profil?.email ?? _email ?? '—', Icons.mail_outline_rounded),
+        if (_profil?.localisation != null) ...[
+          const SizedBox(height: 12),
+          _ligneEmpilee('Ville', _profil!.localisation!, Icons.location_on_outlined),
+        ],
       ],
     );
   }

@@ -29,6 +29,7 @@ class _ArtisanProfileScreenState extends State<ArtisanProfileScreen> {
   static const _messagerie = MessagerieRepository();
 
   bool _ouvertureConversation = false;
+  bool _basculeFavori = false;
 
   Artisan? _artisan;
 
@@ -100,6 +101,45 @@ class _ArtisanProfileScreenState extends State<ArtisanProfileScreen> {
     }
   }
 
+  Future<void> _basculerFavori() async {
+    final artisan = _artisan;
+    if (artisan == null || _basculeFavori) return;
+
+    final avant = artisan.estFavori;
+    setState(() {
+      _basculeFavori = true;
+      _artisan = artisan.copierAvec(estFavori: !avant);
+    });
+
+    try {
+      final estFavori = await _repository.basculerFavori(artisan.id);
+      if (!mounted) return;
+      setState(() {
+        _basculeFavori = false;
+        _artisan = artisan.copierAvec(estFavori: estFavori);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            estFavori
+                ? '${artisan.nomComplet} ajouté à vos artisans de confiance.'
+                : '${artisan.nomComplet} retiré de vos artisans de confiance.',
+          ),
+          backgroundColor: MabokoCouleurs.secondaire,
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _basculeFavori = false;
+        _artisan = artisan.copierAvec(estFavori: avant);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message), backgroundColor: MabokoCouleurs.danger),
+      );
+    }
+  }
+
   Future<void> _demanderDevis() async {
     final artisan = _artisan;
     if (artisan == null) return;
@@ -130,6 +170,19 @@ class _ArtisanProfileScreenState extends State<ArtisanProfileScreen> {
         backgroundColor: MabokoCouleurs.secondaire,
         foregroundColor: Colors.white,
         elevation: 0,
+        actions: [
+          if (artisan != null)
+            IconButton(
+              icon: Icon(
+                artisan.estFavori ? Icons.favorite : Icons.favorite_border,
+                color: artisan.estFavori ? Colors.red.shade200 : Colors.white,
+              ),
+              tooltip: artisan.estFavori
+                  ? 'Retirer de mes artisans de confiance'
+                  : 'Ajouter à mes artisans de confiance',
+              onPressed: _basculeFavori ? null : _basculerFavori,
+            ),
+        ],
       ),
       bottomNavigationBar: artisan == null
           ? null

@@ -28,6 +28,9 @@ dependencies:
   # Ouverture du guidage vocal dans Google Maps ou Waze
   url_launcher: ^6.3.1
 
+  # Envoi de documents (PDF, Word, Excel...) dans la messagerie
+  file_picker: ^8.1.2
+
   # Client WebSocket : messagerie temps réel (protocole Pusher / Reverb).
   web_socket_channel: ^3.0.1
 

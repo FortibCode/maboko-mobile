@@ -7,7 +7,12 @@ import '../features/abonnement/ui/abonnement_screen.dart';
 import '../features/demandes/ui/demandes_screen.dart';
 import '../features/courses/ui/historique_courses_screen.dart';
 import '../features/courses/ui/reservation_course_screen.dart';
+import '../features/fil/data/fil_repository.dart';
+import '../features/fil/models/publication.dart';
+import '../features/fil/ui/creer_story_screen.dart';
 import '../features/fil/ui/fil_screen.dart';
+import '../features/fil/ui/profil_public_screen.dart';
+import '../features/fil/ui/publier_post_screen.dart';
 import '../features/identite/ui/verification_identite_screen.dart';
 import '../features/messagerie/ui/conversations_screen.dart';
 import '../features/metiers/data/metier_repository.dart';
@@ -19,7 +24,6 @@ import '../features/tableau_bord/data/tableau_bord_repository.dart';
 import '../core/widgets/choix_photo.dart';
 import '../core/session/role_utilisateur.dart';
 import '../features/artisans/ui/favoris_screen.dart';
-import '../features/artisans/ui/fiche_artisan_screen.dart';
 import '../features/notifications/ui/notifications_screen.dart';
 import '../core/widgets/photo_profil.dart';
 import '../features/compte/data/profil_repository.dart';
@@ -29,12 +33,12 @@ import 'portfolio_screen.dart';
 import '../services/storage_service.dart';
 import '../features/compte/data/google_auth.dart';
 import '../features/notifications/data/notification_repository.dart';
+import '../features/publicite/ui/dialog_publicite_active.dart';
 import 'tiroir_navigation.dart';
 import '../main.dart' show controleurTheme;
 import '../features/compte/ui/moyens_paiement_screen.dart';
 import '../core/widgets/carte_pressable.dart';
-
-
+import '../core/widgets/bandeau_alerte.dart';
 
 // ⬇️⬇️ IMPORTS — Role CLIENT ⬇️⬇️
 import '../features/compte/ui/mes_avis_screen.dart';
@@ -50,9 +54,7 @@ import 'confidentialite_screen.dart';
 import '../features/artisans/ui/avis_recus_screen.dart';
 import '../features/artisans/ui/mes_documents_screen.dart';
 import '../features/artisans/ui/mode_samedi_screen.dart';
-import '../features/artisans/ui/calculateur_devis_screen.dart';
 import '../features/artisans/ui/rappels_relances_screen.dart';
-import '../features/artisans/ui/caisse_a_outils_screen.dart';
 import '../features/artisans/ui/boutique_materiaux_screen.dart';
 import '../features/artisans/ui/reseau_entraide_screen.dart';
 import '../features/artisans/ui/paiements_revenus_screen.dart';
@@ -85,9 +87,12 @@ class _HomePageState extends State<HomePage> {
 
   final GlobalKey<ScaffoldState> _cleEchafaudage = GlobalKey<ScaffoldState>();
 
-
   int _notificationsNonLues = 0;
   bool _envoiPhoto = false;
+
+  /// Vrai quand j'ai au moins une story en ligne : allume le cercle vert
+  /// autour de ma photo, comme sur Instagram.
+  bool _storyEnLigne = false;
 
   @override
   void initState() {
@@ -96,6 +101,12 @@ class _HomePageState extends State<HomePage> {
     _chargerProfil();
     _chargerMetiers();
     _chargerNotifications();
+    _chargerMaStory();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        DialogPubliciteActive.verifierEtAfficher(context);
+      }
+    });
   }
 
   @override
@@ -109,6 +120,82 @@ class _HomePageState extends State<HomePage> {
       if (!mounted) return;
       setState(() => _metiers = liste.take(8).toList());
     } catch (_) {}
+  }
+
+  Future<void> _chargerMaStory() async {
+    try {
+      final stories = await const FilRepository().mesStories();
+      if (!mounted) return;
+      setState(() => _storyEnLigne = stories.isNotEmpty);
+    } catch (_) {}
+  }
+
+  /// Ouvre la création de story puis rafraîchit le cercle vert.
+  Future<void> _creerStory() async {
+    final publiee = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const CreerStoryScreen()),
+    );
+    if (publiee == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Story publiée ! Elle restera visible 24 heures.'),
+          backgroundColor: MabokoCouleurs.succes,
+        ),
+      );
+      await _chargerMaStory();
+    }
+  }
+
+  /// Bouton « Publier » de l'artisan : publication ou story, comme le « + »
+  /// d'Instagram.
+  Future<void> _choisirPublication() async {
+    final choix = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: context.surfaceMaboko,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 12),
+            ListTile(
+              leading: const Icon(Icons.grid_on_rounded, color: MabokoCouleurs.secondaire),
+              title: const Text('Publication'),
+              subtitle: const Text('Photos d’une réalisation, visibles sur le fil'),
+              onTap: () => Navigator.pop(ctx, 'post'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.auto_stories_rounded, color: MabokoCouleurs.succes),
+              title: const Text('Story'),
+              subtitle: const Text('Texte, photo ou vidéo, visible 24 heures'),
+              onTap: () => Navigator.pop(ctx, 'story'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+
+    if (choix == 'story') {
+      await _creerStory();
+    } else if (choix == 'post') {
+      final publie = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(builder: (context) => const PublierPostScreen()),
+      );
+      if (publie == true && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Publication partagée sur le fil !'),
+            backgroundColor: MabokoCouleurs.succes,
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _chargerNotifications() async {
@@ -182,7 +269,9 @@ class _HomePageState extends State<HomePage> {
       final bord = await _tableauBord.charger();
       if (!mounted) return;
       setState(() => _bord = bord);
-    } on ApiException {}
+    } on ApiException {
+      // Ignoré : le tableau de bord est optionnel au chargement initial
+    }
   }
 
   Future<void> _logout() async {
@@ -423,16 +512,26 @@ class _HomePageState extends State<HomePage> {
           Padding(
             padding: const EdgeInsets.only(left: 2),
             child: GestureDetector(
-              // Comme sur Instagram, la photo ouvre la liste des comptes.
               onTap: RoleMaboko.depuis(widget.userRole).estArtisan
                   ? () => ouvrirSelecteurComptes(context)
                   : () => _cleEchafaudage.currentState?.openDrawer(),
-              child: PhotoProfil(
-                url: _profil?.avatarUrl,
-                nom: _profil?.nomComplet.isNotEmpty == true
-                    ? _profil!.nomComplet
-                    : widget.avatarName,
-                taille: 36,
+              // Cercle vert pour la story (comme Instagram)
+              child: Container(
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: _storyEnLigne ? MabokoCouleurs.succes : Colors.transparent,
+                    width: 2,
+                  ),
+                ),
+                child: PhotoProfil(
+                  url: _profil?.avatarUrl,
+                  nom: _profil?.nomComplet.isNotEmpty == true
+                      ? _profil!.nomComplet
+                      : widget.avatarName,
+                  taille: 32,
+                ),
               ),
             ),
           ),
@@ -454,16 +553,27 @@ class _HomePageState extends State<HomePage> {
         nomSecours: widget.avatarName,
         onDeconnexion: _logout,
         onPhotoModifiee: _changerPhoto,
-        // Le multi-comptes est réservé aux artisans.
         onChangerCompte: isClient ? null : () => ouvrirSelecteurComptes(context),
       ),
-      floatingActionButton: (!isClient && _currentIndex == 0)
+      floatingActionButton: _currentIndex == 0
           ? FloatingActionButton.extended(
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => const PortfolioScreen()),
-                );
+              onPressed: () async {
+                if (isClient) {
+                  final publie = await Navigator.push<bool>(
+                    context,
+                    MaterialPageRoute(builder: (context) => const PublierPostScreen()),
+                  );
+                  if (publie == true && mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Publication partagée sur le fil !'),
+                        backgroundColor: MabokoCouleurs.succes,
+                      ),
+                    );
+                  }
+                } else {
+                  await _choisirPublication();
+                }
               },
               backgroundColor: const Color(0xFFB35B28),
               icon: const Icon(Icons.add_a_photo, color: Colors.white),
@@ -474,61 +584,64 @@ class _HomePageState extends State<HomePage> {
         child: IndexedStack(
           index: _currentIndex,
           children: [
-            if (!isClient)
-              TableauBordArtisanScreen(enTete: _barreHaut())
-            else
-              FilScreen(
-                enTete: Column(
-                  children: [
-                    _barreHaut(),
-                    if (_metiers.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 12, 2),
-                        child: Row(
-                          children: [
-                            Text(
-                              'Explorer par métier',
-                              style: TextStyle(
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.bold,
-                                color: Theme.of(context).textTheme.titleMedium?.color,
-                              ),
+            // 👇 LIGNE AJOUTÉE ICI : profil: _profil 👇
+            FilScreen(
+              profil: _profil,
+              onMaStoryActive: (active) {
+                if (active != _storyEnLigne) setState(() => _storyEnLigne = active);
+              },
+              enTete: Column(
+                children: [
+                  _barreHaut(),
+                  if (_metiers.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 12, 2),
+                      child: Row(
+                        children: [
+                          Text(
+                            'Explorer par métier',
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.bold,
+                              color: Theme.of(context).textTheme.titleMedium?.color,
                             ),
-                            const Spacer(),
-                            TextButton(
-                              onPressed: () => setState(() => _currentIndex = 1),
-                              style: TextButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(horizontal: 10),
-                                minimumSize: Size.zero,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              child: const Text(
-                                'Tout voir',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: MabokoCouleurs.secondaire,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      SizedBox(
-                        height: 104,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.fromLTRB(20, 6, 28, 10),
-                          itemCount: _metiers.length,
-                          separatorBuilder: (contexte, index) => const SizedBox(width: 14),
-                          itemBuilder: (contexte, i) => _CarteMetierAccueil(
-                            metier: _metiers[i],
-                            rang: i,
                           ),
+                          const Spacer(),
+                          TextButton(
+                            onPressed: () => setState(() => _currentIndex = 1),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: const Text(
+                              'Tout voir',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: MabokoCouleurs.secondaire,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(
+                      height: 104,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.fromLTRB(20, 6, 28, 10),
+                        itemCount: _metiers.length,
+                        separatorBuilder: (contexte, index) => const SizedBox(width: 14),
+                        itemBuilder: (contexte, i) => _CarteMetierAccueil(
+                          metier: _metiers[i],
+                          rang: i,
                         ),
                       ),
-                    ],
+                    ),
+                  ],
+                  if (isClient)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
                       child: CartePressable(
@@ -569,9 +682,9 @@ class _HomePageState extends State<HomePage> {
                         ),
                       ),
                     ),
-                  ],
-                ),
+                ],
               ),
+            ),
 
             if (isClient)
               const ExplorerScreen()
@@ -586,7 +699,7 @@ class _HomePageState extends State<HomePage> {
                 children: [
                   const SizedBox(height: 10),
                   
-                  // 👇 BOUTON STORY SUPERPOSÉ SUR LA PHOTO 👇
+                  // Le bouton "+" sur la photo (Story)
                   _envoiPhoto
                       ? const SizedBox(
                           width: 90,
@@ -599,39 +712,62 @@ class _HomePageState extends State<HomePage> {
                           alignment: Alignment.bottomRight,
                           clipBehavior: Clip.none,
                           children: [
-                            PhotoProfil(
-                              url: _profil?.avatarUrl,
-                              nom: _profil?.nomComplet.isNotEmpty == true
-                                  ? _profil!.nomComplet
-                                  : widget.avatarName,
-                              onModifier: _changerPhoto,
-                            ),
-                            // Le bouton "+" style Instagram (seulement pour les artisans)
-                            if (!isClient)
-                              Positioned(
-                                bottom: -10, // 👈 Poussé vers le bas
-                                right: 55,   // 👈 Poussé vers la gauche
-                                child: GestureDetector(
-                                  onTap: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(builder: (context) => const MesStoriesScreen()),
-                                    );
-                                  },
-                                  child: Container(
-                                    padding: const EdgeInsets.all(4),
-                                    decoration: BoxDecoration(
-                                      color: MabokoCouleurs.secondaire,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(color: Colors.white, width: 2),
-                                    ),
-                                    child: const Icon(Icons.add, color: Colors.white, size: 20),
-                                  ),
+                            Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: !isClient && _storyEnLigne
+                                      ? MabokoCouleurs.succes
+                                      : Colors.transparent,
+                                  width: 3,
                                 ),
                               ),
+                              child: PhotoProfil(
+                                url: _profil?.avatarUrl,
+                                nom: _profil?.nomComplet.isNotEmpty == true
+                                    ? _profil!.nomComplet
+                                    : widget.avatarName,
+                                onModifier: _changerPhoto,
+                              ),
+                            ),
+                            Positioned(
+                              bottom: -10,
+                              right: 55,
+                              child: GestureDetector(
+                                onTap: () async {
+                                  if (isClient) {
+                                    final publie = await Navigator.push<bool>(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) => const PublierPostScreen(),
+                                      ),
+                                    );
+                                    if (publie == true && mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                          content: Text('Publication partagée sur le fil !'),
+                                          backgroundColor: MabokoCouleurs.succes,
+                                        ),
+                                      );
+                                    }
+                                  } else {
+                                    await _creerStory();
+                                  }
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.all(4),
+                                  decoration: BoxDecoration(
+                                    color: MabokoCouleurs.secondaire,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: Colors.white, width: 2),
+                                  ),
+                                  child: const Icon(Icons.add, color: Colors.white, size: 20),
+                                ),
+                              ),
+                            ),
                           ],
                         ),
-                  // 👆 FIN DU BOUTON STORY 👆
                   
                   const SizedBox(height: 15),
                   Text(
@@ -651,16 +787,63 @@ class _HomePageState extends State<HomePage> {
                   ),
                   const SizedBox(height: 25),
 
+                  if (!isClient && _bord?.estRefuse == true) ...[
+                    BandeauAlerte.refus(
+                      motif: _bord?.motifRefus,
+                      libelleAction: 'Voir mon activité',
+                      onAction: () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const TableauBordArtisanScreen()),
+                        );
+                        await _chargerTableauBord();
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   _carteMatricule(),
 
                   if (isClient) ...[
                     Row(
                       children: [
-                        Expanded(child: _buildClientStatCard(_compteur(_bord?.compteurs.total), "Demandes", Icons.business_outlined, MabokoCouleurs.secondaire)),
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const DemandesScreen(estArtisan: false),
+                                ),
+                              );
+                            },
+                            child: _buildClientStatCard(_compteur(_bord?.compteurs.total), "Demandes", Icons.business_outlined, MabokoCouleurs.secondaire),
+                          ),
+                        ),
                         const SizedBox(width: 10),
-                        Expanded(child: _buildClientStatCard(_compteur(_bord?.favoris), "Favoris", Icons.favorite, Colors.red)),
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () async {
+                              await Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => const FavorisScreen()),
+                              );
+                              await _chargerTableauBord();
+                            },
+                            child: _buildClientStatCard(_compteur(_bord?.favoris), "Favoris", Icons.favorite, Colors.red),
+                          ),
+                        ),
                         const SizedBox(width: 10),
-                        Expanded(child: _buildClientStatCard(_compteur(_bord?.avisDeposes), "Avis donnés", Icons.star, Colors.amber.shade700)),
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => const MesAvisScreen()),
+                              );
+                            },
+                            child: _buildClientStatCard(_compteur(_bord?.avisDeposes), "Avis donnés", Icons.star, Colors.amber.shade700),
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 20),
@@ -758,17 +941,46 @@ class _HomePageState extends State<HomePage> {
   Widget _buildClientProfileMenu() {
     return Column(
       children: [
+        _buildMenuItem(Icons.add_box_outlined, "Partager un post", onTap: () async {
+          final publie = await Navigator.push<bool>(
+            context,
+            MaterialPageRoute(builder: (context) => const PublierPostScreen()),
+          );
+          if (publie == true && mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Publication partagée sur le fil !'),
+                backgroundColor: MabokoCouleurs.succes,
+              ),
+            );
+          }
+        }),
+        _buildMenuItem(Icons.photo_library_outlined, "Mes publications", onTap: () {
+          final auteur = AuteurPublication(
+            id: _profil?.id ?? 0,
+            nomComplet: _profil?.nomComplet.isNotEmpty == true ? _profil!.nomComplet : widget.avatarName,
+            avatarUrl: _profil?.avatarUrl,
+            role: _profil?.role ?? 'client',
+          );
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => ProfilPublicScreen(auteur: auteur, estMonProfil: true),
+            ),
+          );
+        }),
         _buildMenuItem(Icons.business_outlined, "Mes demandes & missions", onTap: () {
           Navigator.push(
             context,
             MaterialPageRoute(builder: (context) => const DemandesScreen(estArtisan: false)),
           );
         }),
-        _buildMenuItem(Icons.favorite_border, "Mes artisans de confiance", onTap: () {
-          Navigator.push(
+        _buildMenuItem(Icons.favorite_border, "Mes artisans de confiance", onTap: () async {
+          await Navigator.push(
             context,
             MaterialPageRoute(builder: (context) => const FavorisScreen()),
           );
+          await _chargerTableauBord();
         }),
         _buildMenuItem(Icons.local_taxi_outlined, "Mes courses Allô Chauffeur", onTap: () {
           Navigator.push(
@@ -857,6 +1069,41 @@ class _HomePageState extends State<HomePage> {
   Widget _buildArtisanProfileMenu() {
     return Column(
       children: [
+        _buildMenuItem(Icons.add_box_outlined, "Partager un post", onTap: () async {
+          final publie = await Navigator.push<bool>(
+            context,
+            MaterialPageRoute(builder: (context) => const PublierPostScreen()),
+          );
+          if (publie == true && mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Publication partagée sur le fil !'),
+                backgroundColor: MabokoCouleurs.succes,
+              ),
+            );
+          }
+        }),
+        _buildMenuItem(Icons.photo_library_outlined, "Mes publications", onTap: () {
+          final auteur = AuteurPublication(
+            id: _profil?.id ?? 0,
+            nomComplet: _profil?.nomComplet.isNotEmpty == true ? _profil!.nomComplet : widget.avatarName,
+            avatarUrl: _profil?.avatarUrl,
+            role: _profil?.role ?? 'client',
+          );
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => ProfilPublicScreen(auteur: auteur, estMonProfil: true),
+            ),
+          );
+        }),
+        _buildMenuItem(Icons.auto_stories_outlined, "Mes stories", onTap: () async {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (context) => const MesStoriesScreen()),
+          );
+          await _chargerMaStory();
+        }),
         _buildMenuItem(Icons.assignment_outlined, "Missions reçues", onTap: () {
           Navigator.push(
             context,
@@ -876,22 +1123,10 @@ class _HomePageState extends State<HomePage> {
             MaterialPageRoute(builder: (context) => const PaiementsRevenusScreen()),
           );
         }),
-        _buildMenuItem(Icons.calculate_rounded, "Calculateur de devis", onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (context) => const CalculateurDevisScreen()),
-          );
-        }),
         _buildMenuItem(Icons.check_circle_outline_rounded, "Rappels et relances", onTap: () {
           Navigator.push(
             context,
             MaterialPageRoute(builder: (context) => const RappelsRelancesScreen()),
-          );
-        }),
-        _buildMenuItem(Icons.build_outlined, "Caisse à outils", onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (context) => const CaisseAOutilsScreen()),
           );
         }),
         _buildMenuItem(Icons.storefront_outlined, "Boutique matériaux", onTap: () {
@@ -911,15 +1146,6 @@ class _HomePageState extends State<HomePage> {
             context,
             MaterialPageRoute(builder: (context) => const PortfolioScreen()),
           );
-        }),
-        _buildMenuItem(Icons.handyman_outlined, "Mes métiers et ma zone", onTap: () async {
-          await Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const FicheArtisanScreen(modification: true),
-            ),
-          );
-          await _chargerTableauBord();
         }),
         _buildMenuItem(Icons.folder_open_rounded, "Mes documents", onTap: () {
           Navigator.push(
@@ -977,7 +1203,6 @@ class _HomePageState extends State<HomePage> {
           );
         }),
         const Divider(height: 1),
-        // Multi-comptes : même sélecteur que dans le tiroir.
         _buildMenuItem(
           Icons.switch_account_rounded,
           "Changer de compte",
@@ -1000,8 +1225,6 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// Carte Maboko : le matricule du compte ouvert. Rien tant que l'API ne
-  /// l'a pas renvoyé (profil en cours de chargement).
   Widget _carteMatricule() {
     final profil = _profil;
     final matricule = profil?.matricule;
@@ -1056,7 +1279,6 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 4),
           Text(libelleRole, style: const TextStyle(color: Colors.white70, fontSize: 14)),
           const SizedBox(height: 24),
-          // Sélectionnable : l'artisan peut le copier pour le communiquer.
           SelectableText(
             matricule,
             style: const TextStyle(

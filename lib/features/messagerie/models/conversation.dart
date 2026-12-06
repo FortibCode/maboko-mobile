@@ -61,6 +61,7 @@ class MessageChat {
     required this.deMoi,
     this.contenu,
     this.mediaUrl,
+    this.nomFichier,
     this.type = 'texte',
     this.envoyeLe,
   });
@@ -71,7 +72,10 @@ class MessageChat {
   final String? contenu;
   final String? mediaUrl;
 
-  /// « texte », « image » ou « audio ».
+  /// Nom d'origine d'un document joint (« devis.pdf »).
+  final String? nomFichier;
+
+  /// « texte », « image », « audio » ou « fichier ».
   final String type;
 
   final DateTime? envoyeLe;
@@ -79,6 +83,7 @@ class MessageChat {
   bool get estAudio => type == 'audio';
   bool get estImage => type == 'image';
   bool get estTexte => type == 'texte';
+  bool get estFichier => type == 'fichier';
 
   factory MessageChat.depuisJson(Map<String, dynamic> json, {int? moiId}) {
     final expediteur = json['expediteur'] as Map<String, dynamic>?;
@@ -92,6 +97,7 @@ class MessageChat {
       deMoi: json['deMoi'] as bool? ?? (moiId != null && moiId == expediteurId),
       contenu: json['contenu'] as String?,
       mediaUrl: json['mediaUrl'] as String?,
+      nomFichier: json['nomFichier'] as String?,
       type: json['type'] as String? ?? 'texte',
       envoyeLe: DateTime.tryParse(json['envoyeLe'] as String? ?? ''),
     );

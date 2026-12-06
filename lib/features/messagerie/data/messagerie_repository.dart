@@ -74,6 +74,26 @@ class MessagerieRepository {
     return MessageChat.depuisJson(reponse['donnees'] as Map<String, dynamic>);
   }
 
+  /// Envoi d'un document (PDF, Word, Excel...) encodé en base64.
+  Future<MessageChat> envoyerFichier(
+    int conversationId,
+    String fichierBase64,
+    String nomFichier, {
+    String? contenu,
+  }) async {
+    final reponse = await api.post(
+      '/conversations/$conversationId/messages',
+      corps: {
+        'media': fichierBase64,
+        'type_media': 'fichier',
+        'nom_fichier': nomFichier,
+        if (contenu != null && contenu.isNotEmpty) 'contenu': contenu,
+      },
+    );
+
+    return MessageChat.depuisJson(reponse['donnees'] as Map<String, dynamic>);
+  }
+
   Future<void> marquerLu(int conversationId) async {
     await api.post('/conversations/$conversationId/lu');
   }
