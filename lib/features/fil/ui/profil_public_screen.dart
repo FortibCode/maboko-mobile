@@ -7,6 +7,7 @@ import '../../messagerie/data/messagerie_repository.dart';
 import '../../messagerie/ui/conversation_screen.dart';
 import '../data/fil_repository.dart';
 import '../models/publication.dart';
+import 'abonnements_screen.dart';
 import 'lecteur_stories_screen.dart';
 import 'publication_detail_screen.dart';
 
@@ -79,6 +80,12 @@ class _ProfilPublicScreenState extends State<ProfilPublicScreen> {
     if (profil == null || _suiviEnCours) return;
 
     final avant = profil.estAbonne;
+    if (avant &&
+        !await confirmerDesabonnement(context, nom: profil.nomComplet, avatarUrl: profil.avatarUrl)) {
+      return;
+    }
+    if (!mounted) return;
+
     setState(() {
       _suiviEnCours = true;
       profil.estAbonne = !avant;
@@ -121,6 +128,25 @@ class _ProfilPublicScreenState extends State<ProfilPublicScreen> {
       setState(() => _ouvertureChat = false);
       _informer(e.message);
     }
+  }
+
+  /// Toucher « abonnés » ou « abonnements » ouvre les listes, comme sur Instagram.
+  Future<void> _ouvrirAbonnements({required bool abonnements}) async {
+    final profil = _profil;
+    if (profil == null) return;
+
+    final modifie = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AbonnementsScreen(
+          utilisateurId: profil.id,
+          nom: profil.matricule ?? profil.nomComplet,
+          ongletAbonnements: abonnements,
+          estMoi: _estMoi,
+        ),
+      ),
+    );
+    if (modifie == true && mounted) await _charger();
   }
 
   /// Toucher la photo d'un membre qui a une story en ligne l'ouvre.
@@ -246,8 +272,10 @@ class _ProfilPublicScreenState extends State<ProfilPublicScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
                     _compteur(profil?.publications ?? ((_photos?.length ?? 0) + (_videos?.length ?? 0)), 'publications'),
-                    _compteur(profil?.abonnes, 'abonnés'),
-                    _compteur(profil?.abonnements, 'abonnements'),
+                    _compteur(profil?.abonnes, 'abonnés',
+                        onTap: () => _ouvrirAbonnements(abonnements: false)),
+                    _compteur(profil?.abonnements, 'abonnements',
+                        onTap: () => _ouvrirAbonnements(abonnements: true)),
                   ],
                 ),
               ),
@@ -270,8 +298,11 @@ class _ProfilPublicScreenState extends State<ProfilPublicScreen> {
             const SizedBox(height: 14),
             Row(
               children: [
-                Expanded(child: _boutonSuivre()),
-                const SizedBox(width: 8),
+                // Clients et chauffeurs ne peuvent pas être suivis.
+                if (profil?.peutEtreSuivi ?? true) ...[
+                  Expanded(child: _boutonSuivre()),
+                  const SizedBox(width: 8),
+                ],
                 Expanded(
                   child: _bouton(
                     libelle: 'Message',
@@ -322,18 +353,23 @@ class _ProfilPublicScreenState extends State<ProfilPublicScreen> {
           );
   }
 
-  Widget _compteur(int? valeur, String libelle) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          valeur == null ? '—' : '$valeur',
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
-        ),
-        const SizedBox(height: 2),
-        Text(libelle, style: TextStyle(fontSize: 12.5, color: context.texteSecondaireMaboko)),
-      ],
+  Widget _compteur(int? valeur, String libelle, {VoidCallback? onTap}) {
+    final contenu = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            valeur == null ? '—' : '$valeur',
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+          ),
+          const SizedBox(height: 2),
+          Text(libelle, style: TextStyle(fontSize: 12.5, color: context.texteSecondaireMaboko)),
+        ],
+      ),
     );
+    if (onTap == null || _profil == null) return contenu;
+    return InkWell(onTap: onTap, borderRadius: BorderRadius.circular(8), child: contenu);
   }
 
   Widget _grille(List<Publication>? liste, {required bool video}) {

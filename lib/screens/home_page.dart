@@ -11,6 +11,7 @@ import '../features/fil/data/fil_repository.dart';
 import '../features/fil/models/publication.dart';
 import '../features/fil/ui/creer_story_screen.dart';
 import '../features/fil/ui/fil_screen.dart';
+import '../features/fil/ui/abonnements_screen.dart';
 import '../features/fil/ui/profil_public_screen.dart';
 import '../features/fil/ui/publier_post_screen.dart';
 import '../features/identite/ui/verification_identite_screen.dart';
@@ -969,6 +970,21 @@ class _HomePageState extends State<HomePage> {
             ),
           );
         }),
+        _buildMenuItem(Icons.people_alt_outlined, "Abonnés et abonnements", onTap: () {
+          final id = _profil?.id;
+          if (id == null) return;
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => AbonnementsScreen(
+                utilisateurId: id,
+                nom: _profil?.matricule ?? widget.avatarName,
+                ongletAbonnements: true,
+                estMoi: true,
+              ),
+            ),
+          );
+        }),
         _buildMenuItem(Icons.business_outlined, "Mes demandes & missions", onTap: () {
           Navigator.push(
             context,
@@ -1094,6 +1110,21 @@ class _HomePageState extends State<HomePage> {
             context,
             MaterialPageRoute(
               builder: (context) => ProfilPublicScreen(auteur: auteur, estMonProfil: true),
+            ),
+          );
+        }),
+        _buildMenuItem(Icons.people_alt_outlined, "Abonnés et abonnements", onTap: () {
+          final id = _profil?.id;
+          if (id == null) return;
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => AbonnementsScreen(
+                utilisateurId: id,
+                nom: _profil?.matricule ?? widget.avatarName,
+                ongletAbonnements: true,
+                estMoi: true,
+              ),
             ),
           );
         }),
