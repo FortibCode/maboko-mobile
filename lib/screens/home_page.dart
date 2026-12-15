@@ -11,6 +11,7 @@ import '../features/fil/data/fil_repository.dart';
 import '../features/fil/models/publication.dart';
 import '../features/fil/ui/creer_story_screen.dart';
 import '../features/fil/ui/fil_screen.dart';
+import '../features/fil/ui/abonnements_screen.dart';
 import '../features/fil/ui/profil_public_screen.dart';
 import '../features/fil/ui/publier_post_screen.dart';
 import '../features/identite/ui/verification_identite_screen.dart';
@@ -55,7 +56,10 @@ import '../features/artisans/ui/avis_recus_screen.dart';
 import '../features/artisans/ui/mes_documents_screen.dart';
 import '../features/artisans/ui/mode_samedi_screen.dart';
 import '../features/artisans/ui/rappels_relances_screen.dart';
-import '../features/artisans/ui/boutique_materiaux_screen.dart';
+import '../features/boutiques/data/boutique_repository.dart';
+import '../features/boutiques/models/boutique.dart';
+import '../features/boutiques/ui/annuaire_boutiques_screen.dart';
+import '../features/boutiques/ui/fiche_boutique_screen.dart';
 import '../features/artisans/ui/reseau_entraide_screen.dart';
 import '../features/artisans/ui/paiements_revenus_screen.dart';
 import '../features/artisans/ui/mes_stories_screen.dart';
@@ -94,9 +98,18 @@ class _HomePageState extends State<HomePage> {
   /// autour de ma photo, comme sur Instagram.
   bool _storyEnLigne = false;
 
+  /// Fiche de ma boutique, quand le compte ouvert est un compte Boutique.
+  Boutique? _maBoutique;
+
+  RoleMaboko get _role => RoleMaboko.depuis(widget.userRole);
+
+  /// Artisans et boutiques passent d'un compte à l'autre, comme sur Instagram.
+  bool get _multiComptes => _role.estArtisan || _role.estBoutique;
+
   @override
   void initState() {
     super.initState();
+    if (_role.estBoutique) _chargerMaBoutique();
     _chargerTableauBord();
     _chargerProfil();
     _chargerMetiers();
@@ -262,6 +275,36 @@ class _HomePageState extends State<HomePage> {
         SnackBar(content: Text(e.message), backgroundColor: MabokoCouleurs.danger),
       );
     }
+  }
+
+  Future<void> _chargerMaBoutique() async {
+    try {
+      final boutique = await const BoutiqueRepository().maBoutique();
+      if (!mounted) return;
+      setState(() => _maBoutique = boutique);
+    } catch (_) {}
+  }
+
+  /// Modifie la fiche de ma boutique, puis rafraîchit le bandeau d'état.
+  Future<void> _modifierMaBoutique() async {
+    var boutique = _maBoutique;
+    if (boutique == null) {
+      try {
+        boutique = await const BoutiqueRepository().maBoutique();
+      } on ApiException catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message), backgroundColor: MabokoCouleurs.danger),
+        );
+        return;
+      }
+    }
+    if (!mounted) return;
+    final modifiee = await Navigator.push<Boutique>(
+      context,
+      MaterialPageRoute(builder: (_) => FicheBoutiqueScreen(boutique: boutique)),
+    );
+    if (modifiee != null && mounted) setState(() => _maBoutique = modifiee);
   }
 
   Future<void> _chargerTableauBord() async {
@@ -498,7 +541,7 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
           // Multi-comptes : accès direct depuis la barre, réservé aux artisans.
-          if (RoleMaboko.depuis(widget.userRole).estArtisan)
+          if (_multiComptes)
             IconButton(
               icon: const Icon(Icons.switch_account_rounded, color: MabokoCouleurs.secondaire),
               tooltip: 'Changer ou ajouter un compte',
@@ -512,7 +555,7 @@ class _HomePageState extends State<HomePage> {
           Padding(
             padding: const EdgeInsets.only(left: 2),
             child: GestureDetector(
-              onTap: RoleMaboko.depuis(widget.userRole).estArtisan
+              onTap: _multiComptes
                   ? () => ouvrirSelecteurComptes(context)
                   : () => _cleEchafaudage.currentState?.openDrawer(),
               // Cercle vert pour la story (comme Instagram)
@@ -542,23 +585,26 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final role = RoleMaboko.depuis(widget.userRole);
+    final role = _role;
     final bool isClient = !role.estArtisan;
+    final bool estBoutique = role.estBoutique;
 
     return Scaffold(
       key: _cleEchafaudage,
       drawer: TiroirNavigation(
         estClient: isClient,
+        estBoutique: estBoutique,
+        onMaBoutique: estBoutique ? _modifierMaBoutique : null,
         profil: _profil,
         nomSecours: widget.avatarName,
         onDeconnexion: _logout,
         onPhotoModifiee: _changerPhoto,
-        onChangerCompte: isClient ? null : () => ouvrirSelecteurComptes(context),
+        onChangerCompte: _multiComptes ? () => ouvrirSelecteurComptes(context) : null,
       ),
       floatingActionButton: _currentIndex == 0
           ? FloatingActionButton.extended(
               onPressed: () async {
-                if (isClient) {
+                if (isClient && !estBoutique) {
                   final publie = await Navigator.push<bool>(
                     context,
                     MaterialPageRoute(builder: (context) => const PublierPostScreen()),
@@ -593,6 +639,11 @@ class _HomePageState extends State<HomePage> {
               enTete: Column(
                 children: [
                   _barreHaut(),
+                  if (estBoutique && _maBoutique != null && !_maBoutique!.estValidee)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+                      child: _bandeauEtatBoutique(_maBoutique!),
+                    ),
                   if (_metiers.isNotEmpty) ...[
                     const SizedBox(height: 8),
                     Padding(
@@ -682,6 +733,7 @@ class _HomePageState extends State<HomePage> {
                         ),
                       ),
                     ),
+                  if (!estBoutique) _carteEspaceBoutiques(),
                 ],
               ),
             ),
@@ -776,9 +828,11 @@ class _HomePageState extends State<HomePage> {
                   ),
                   const SizedBox(height: 5),
                   Text(
-                    isClient
-                        ? (_profil?.localisation ?? "Localisation non renseignée")
-                        : "Artisan • ${_getFormattedRoleLabel()}",
+                    estBoutique
+                        ? "Boutique • ${_maBoutique?.categorie ?? 'Matériaux'}"
+                        : isClient
+                            ? (_profil?.localisation ?? "Localisation non renseignée")
+                            : "Artisan • ${_getFormattedRoleLabel()}",
                     style: const TextStyle(
                       fontSize: 14,
                       color: Color(0xFFB35B28),
@@ -803,7 +857,10 @@ class _HomePageState extends State<HomePage> {
                   ],
                   _carteMatricule(),
 
-                  if (isClient) ...[
+                  if (estBoutique) ...[
+                    if (_maBoutique != null) _bandeauEtatBoutique(_maBoutique!),
+                    const SizedBox(height: 20),
+                  ] else if (isClient) ...[
                     Row(
                       children: [
                         Expanded(
@@ -878,7 +935,11 @@ class _HomePageState extends State<HomePage> {
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: Colors.orange.withValues(alpha: 0.2)),
                     ),
-                    child: isClient ? _buildClientProfileMenu() : _buildArtisanProfileMenu(),
+                    child: estBoutique
+                        ? _buildBoutiqueProfileMenu()
+                        : isClient
+                            ? _buildClientProfileMenu()
+                            : _buildArtisanProfileMenu(),
                   ),
                 ],
               ),
@@ -969,6 +1030,21 @@ class _HomePageState extends State<HomePage> {
             ),
           );
         }),
+        _buildMenuItem(Icons.people_alt_outlined, "Abonnés et abonnements", onTap: () {
+          final id = _profil?.id;
+          if (id == null) return;
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => AbonnementsScreen(
+                utilisateurId: id,
+                nom: _profil?.matricule ?? widget.avatarName,
+                ongletAbonnements: true,
+                estMoi: true,
+              ),
+            ),
+          );
+        }),
         _buildMenuItem(Icons.business_outlined, "Mes demandes & missions", onTap: () {
           Navigator.push(
             context,
@@ -1009,7 +1085,7 @@ class _HomePageState extends State<HomePage> {
         _buildMenuItem(Icons.storefront_outlined, "Boutiques et matériaux", onTap: () {
           Navigator.push(
             context,
-            MaterialPageRoute(builder: (context) => const BoutiqueMateriauxScreen()),
+            MaterialPageRoute(builder: (context) => const AnnuaireBoutiquesScreen()),
           );
         }),
         _buildMenuItem(Icons.menu_book_outlined, "Mon journal personnel", onTap: () {
@@ -1097,6 +1173,21 @@ class _HomePageState extends State<HomePage> {
             ),
           );
         }),
+        _buildMenuItem(Icons.people_alt_outlined, "Abonnés et abonnements", onTap: () {
+          final id = _profil?.id;
+          if (id == null) return;
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => AbonnementsScreen(
+                utilisateurId: id,
+                nom: _profil?.matricule ?? widget.avatarName,
+                ongletAbonnements: true,
+                estMoi: true,
+              ),
+            ),
+          );
+        }),
         _buildMenuItem(Icons.auto_stories_outlined, "Mes stories", onTap: () async {
           await Navigator.push(
             context,
@@ -1129,10 +1220,11 @@ class _HomePageState extends State<HomePage> {
             MaterialPageRoute(builder: (context) => const RappelsRelancesScreen()),
           );
         }),
-        _buildMenuItem(Icons.storefront_outlined, "Boutique matériaux", onTap: () {
+        _buildMenuItem(Icons.add_business_outlined, "Ma boutique", onTap: () => ouvrirMaBoutique(context)),
+        _buildMenuItem(Icons.storefront_outlined, "Boutiques et matériaux", onTap: () {
           Navigator.push(
             context,
-            MaterialPageRoute(builder: (context) => const BoutiqueMateriauxScreen()),
+            MaterialPageRoute(builder: (context) => const AnnuaireBoutiquesScreen()),
           );
         }),
         _buildMenuItem(Icons.star_outline_rounded, "Avis reçus", onTap: () {
@@ -1231,7 +1323,9 @@ class _HomePageState extends State<HomePage> {
     if (profil == null || matricule == null) return const SizedBox.shrink();
 
     final role = RoleMaboko.depuis(profil.role);
-    final libelleRole = role.estArtisan
+    final libelleRole = role.estBoutique
+        ? 'Boutique Maboko'
+        : role.estArtisan
         ? 'Artisan Maboko'
         : role.estChauffeur
             ? 'Chauffeur Maboko'
@@ -1291,6 +1385,175 @@ class _HomePageState extends State<HomePage> {
           ),
         ],
       ),
+    );
+  }
+
+  /// Espace « Boutiques » de l'accueil, sur le modèle de la carte Allô Chauffeur.
+  Widget _carteEspaceBoutiques() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: CartePressable(
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (context) => const AnnuaireBoutiquesScreen()),
+        ),
+        echelle: 0.985,
+        child: Material(
+          color: MabokoCouleurs.secondaire.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: MabokoCouleurs.secondaire.withValues(alpha: 0.4)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.storefront_rounded, color: MabokoCouleurs.secondaire),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Boutiques & matériaux',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5)),
+                      Text('Quincailleries, bois, peinture… près de chez vous',
+                          style: TextStyle(fontSize: 12, color: context.texteSecondaireMaboko)),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.arrow_forward_ios, size: 14),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// État de ma boutique : en attente, refusée (avec motif) ou en ligne.
+  Widget _bandeauEtatBoutique(Boutique boutique) {
+    final (couleur, icone, titre, texte) = boutique.estValidee
+        ? (
+            MabokoCouleurs.succes,
+            Icons.verified_rounded,
+            'Boutique en ligne',
+            'Visible de tous : fil, profil et espace Boutiques.',
+          )
+        : boutique.estRefusee
+            ? (
+                MabokoCouleurs.danger,
+                Icons.error_outline_rounded,
+                'Boutique refusée',
+                '${boutique.motifRefus ?? 'Motif non précisé.'}\nCorrigez la fiche pour la renvoyer en validation.',
+              )
+            : (
+                MabokoCouleurs.accent,
+                Icons.hourglass_top_rounded,
+                'En attente de validation',
+                'L’équipe Maboko vérifie votre boutique. Vous pourrez publier dès sa validation.',
+              );
+
+    return Material(
+      color: couleur.withValues(alpha: 0.10),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: _modifierMaBoutique,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: couleur.withValues(alpha: 0.45)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icone, color: couleur),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(titre, style: TextStyle(fontWeight: FontWeight.bold, color: couleur)),
+                    const SizedBox(height: 2),
+                    Text(texte, style: const TextStyle(fontSize: 12.5, height: 1.35)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Menu du compte Boutique : publier comme un artisan, gérer la fiche.
+  Widget _buildBoutiqueProfileMenu() {
+    return Column(
+      children: [
+        _buildMenuItem(Icons.add_box_outlined, "Publier une photo ou une vidéo", onTap: _choisirPublication),
+        _buildMenuItem(Icons.photo_library_outlined, "Ma vitrine (mes publications)", onTap: () {
+          final auteur = AuteurPublication(
+            id: _profil?.id ?? 0,
+            nomComplet: _profil?.nomComplet.isNotEmpty == true ? _profil!.nomComplet : widget.avatarName,
+            avatarUrl: _profil?.avatarUrl,
+            role: 'boutique',
+          );
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (context) => ProfilPublicScreen(auteur: auteur, estMonProfil: true)),
+          );
+        }),
+        _buildMenuItem(Icons.storefront_outlined, "Ma boutique (fiche, horaires, contact)", onTap: _modifierMaBoutique),
+        _buildMenuItem(Icons.people_alt_outlined, "Abonnés et abonnements", onTap: () {
+          final id = _profil?.id;
+          if (id == null) return;
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => AbonnementsScreen(
+                utilisateurId: id,
+                nom: _profil?.matricule ?? widget.avatarName,
+                estMoi: true,
+              ),
+            ),
+          );
+        }),
+        _buildMenuItem(Icons.auto_stories_outlined, "Mes stories", onTap: () async {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(builder: (context) => const MesStoriesScreen()),
+          );
+          await _chargerMaStory();
+        }),
+        _buildMenuItem(Icons.notifications_none, "Notifications", onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (context) => const NotificationsScreen()),
+          );
+        }),
+        _buildMenuItem(Icons.support_agent_rounded, "Aide et support", onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (context) => const AideSupportScreen()),
+          );
+        }),
+        const Divider(height: 1),
+        _buildMenuItem(
+          Icons.switch_account_rounded,
+          "Revenir à mon compte artisan",
+          onTap: () => ouvrirSelecteurComptes(context),
+        ),
+        const Divider(height: 1),
+        ListTile(
+          leading: const Icon(Icons.logout_rounded, color: Colors.red),
+          title: const Text("Se déconnecter", style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+          trailing: const Icon(Icons.arrow_forward_ios, size: 16, color: Colors.red),
+          onTap: _logout,
+        ),
+      ],
     );
   }
 

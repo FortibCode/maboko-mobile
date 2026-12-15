@@ -9,6 +9,7 @@ class NotificationMaboko {
     required this.type,
     required this.lue,
     this.recueLe,
+    this.donnees = const {},
   });
 
   final int id;
@@ -18,6 +19,9 @@ class NotificationMaboko {
   final bool lue;
   final DateTime? recueLe;
 
+  /// Contexte de la notification (ex. `utilisateur_id` du nouvel abonné).
+  final Map<String, dynamic> donnees;
+
   NotificationMaboko marquerLue() => NotificationMaboko(
         id: id,
         titre: titre,
@@ -25,6 +29,7 @@ class NotificationMaboko {
         type: type,
         lue: true,
         recueLe: recueLe,
+        donnees: donnees,
       );
 
   factory NotificationMaboko.depuisJson(Map<String, dynamic> json) => NotificationMaboko(
@@ -34,6 +39,9 @@ class NotificationMaboko {
         type: json['type'] as String? ?? 'info',
         lue: json['lue'] as bool? ?? false,
         recueLe: DateTime.tryParse(json['recueLe'] as String? ?? ''),
+        donnees: json['donnees'] is Map<String, dynamic>
+            ? json['donnees'] as Map<String, dynamic>
+            : const {},
       );
 }
 

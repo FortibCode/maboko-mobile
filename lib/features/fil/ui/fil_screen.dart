@@ -9,6 +9,7 @@ import '../../../core/widgets/photo_publication.dart';
 import '../../../core/widgets/video_publication.dart';
 import '../../../core/widgets/visionneuse_photo.dart';
 import '../../../core/widgets/etats.dart';
+import '../../boutiques/ui/badge_boutique.dart';
 import '../../compte/data/profil_repository.dart';
 import '../../messagerie/data/messagerie_repository.dart';
 import '../../messagerie/models/conversation.dart';
@@ -706,11 +707,26 @@ class _FilScreenState extends State<FilScreen> {
                   : null,
               child: publication.auteur.avatarUrl?.isNotEmpty == true
                   ? null
-                  : const Icon(Icons.handyman_rounded, color: MabokoCouleurs.secondaire, size: 20),
+                  : Icon(
+                      publication.auteur.estBoutique ? Icons.storefront_rounded : Icons.handyman_rounded,
+                      color: MabokoCouleurs.secondaire,
+                      size: 20,
+                    ),
             ),
-            title: Text(
-              publication.auteur.nomComplet,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            title: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    publication.auteur.nomComplet,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
+                ),
+                if (publication.auteur.estBoutique) ...[
+                  const SizedBox(width: 6),
+                  const BadgeBoutique(),
+                ],
+              ],
             ),
             subtitle: Text(
               publication.auteur.metier ?? '',

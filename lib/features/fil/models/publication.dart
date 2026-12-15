@@ -1,3 +1,5 @@
+import '../../boutiques/models/boutique.dart';
+
 /// Auteur d'une publication ou d'une story.
 class AuteurPublication {
   const AuteurPublication({
@@ -17,6 +19,8 @@ class AuteurPublication {
   final String? avatarUrl;
   final String? metier;
   final String? matricule; // 👈 Ajout du matricule
+
+  bool get estBoutique => role == 'boutique';
 
   factory AuteurPublication.depuisJson(Map<String, dynamic>? json) => AuteurPublication(
         id: json?['id'] as int? ?? 0,
@@ -197,6 +201,8 @@ class ProfilPublic {
     this.estAbonne = false,
     this.estMoi = false,
     this.storyEnLigne = false,
+    this.peutEtreSuivi = true,
+    this.boutique,
   });
 
   final int id;
@@ -212,11 +218,17 @@ class ProfilPublic {
 
   // Mutables : le bouton Suivre met à jour l'écran sans recharger.
   int abonnes;
-  final int abonnements;
+  int abonnements;
   bool estAbonne;
 
   final bool estMoi;
   final bool storyEnLigne;
+
+  /// Seuls les artisans et les boutiques validées peuvent être suivis.
+  final bool peutEtreSuivi;
+
+  /// Fiche pratique (horaires, adresse, contact) quand le profil est une boutique.
+  final Boutique? boutique;
 
   AuteurPublication get commeAuteur => AuteurPublication(
         id: id,
@@ -244,8 +256,59 @@ class ProfilPublic {
         estAbonne: json['estAbonne'] as bool? ?? false,
         estMoi: json['estMoi'] as bool? ?? false,
         storyEnLigne: json['storyEnLigne'] as bool? ?? false,
+        peutEtreSuivi: json['peutEtreSuivi'] as bool? ?? true,
+        boutique: json['boutique'] is Map<String, dynamic>
+            ? Boutique.depuisJson(json['boutique'] as Map<String, dynamic>)
+            : null,
       );
 }
+
+/// Une ligne des listes « abonnés » et « abonnements » d'un profil.
+class MembreSuivi {
+  MembreSuivi({
+    required this.id,
+    required this.nomComplet,
+    this.role,
+    this.avatarUrl,
+    this.metier,
+    this.estAbonne = false,
+    this.peutEtreSuivi = false,
+    this.estMoi = false,
+  });
+
+  final int id;
+  final String nomComplet;
+  final String? role;
+  final String? avatarUrl;
+  final String? metier;
+
+  /// Mutable : le bouton Suivre de la ligne se met à jour sans recharger.
+  bool estAbonne;
+  final bool peutEtreSuivi;
+  final bool estMoi;
+
+  AuteurPublication get commeAuteur => AuteurPublication(
+        id: id,
+        role: role,
+        nomComplet: nomComplet,
+        avatarUrl: avatarUrl,
+        metier: metier,
+      );
+
+  factory MembreSuivi.depuisJson(Map<String, dynamic> json) => MembreSuivi(
+        id: json['id'] as int,
+        nomComplet: json['nomComplet'] as String? ?? 'Membre Maboko',
+        role: json['role'] as String?,
+        avatarUrl: json['avatarUrl'] as String?,
+        metier: json['metier'] as String?,
+        estAbonne: json['estAbonne'] as bool? ?? false,
+        peutEtreSuivi: json['peutEtreSuivi'] as bool? ?? false,
+        estMoi: json['estMoi'] as bool? ?? false,
+      );
+}
+
+/// Une page des listes d'abonnés ou d'abonnements.
+typedef PageMembres = ({List<MembreSuivi> membres, bool derniere, int total});
 
 /// Commentaire sur une publication.
 class Commentaire {

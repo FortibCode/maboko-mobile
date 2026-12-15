@@ -84,6 +84,32 @@ class FilRepository {
     return (reponse as Map<String, dynamic>)['favori'] as bool? ?? false;
   }
 
+  /// Abonnés d'un profil ([abonnes] vrai) ou comptes qu'il suit, page par
+  /// page, filtrés sur le nom si [recherche] est renseignée.
+  Future<PageMembres> membresSuivis(
+    int utilisateurId, {
+    required bool abonnes,
+    int page = 1,
+    String recherche = '',
+  }) async {
+    final reponse = await api.get(
+      '/profils/$utilisateurId/${abonnes ? 'abonnes' : 'abonnements'}',
+      parametres: {
+        'page': '$page',
+        if (recherche.trim().isNotEmpty) 'q': recherche.trim(),
+      },
+    ) as Map<String, dynamic>;
+    final meta = reponse['meta'] as Map<String, dynamic>? ?? const {};
+
+    return (
+      membres: ((reponse['data'] as List?) ?? [])
+          .map((m) => MembreSuivi.depuisJson(m as Map<String, dynamic>))
+          .toList(),
+      derniere: (meta['page'] as int? ?? 1) >= (meta['derniere'] as int? ?? 1),
+      total: meta['total'] as int? ?? 0,
+    );
+  }
+
   /// S'abonne à un membre, ou se désabonne. Renvoie le nouvel état.
   Future<bool> basculerSuivi(int utilisateurId) async {
     final reponse = await api.post('/suivre/$utilisateurId');

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/maboko_theme.dart';
 import '../../../core/widgets/etats.dart';
+import '../../fil/models/publication.dart';
+import '../../fil/ui/profil_public_screen.dart';
 import '../data/notification_repository.dart';
 
 /// Notifications reçues par l'utilisateur.
@@ -42,6 +44,23 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _erreur = e.message);
+    }
+  }
+
+  /// Marque la notification lue ; un nouvel abonné ouvre en plus son profil.
+  Future<void> _ouvrir(NotificationMaboko notification) async {
+    _marquerLue(notification);
+
+    final abonneId = notification.donnees['utilisateur_id'];
+    if (notification.type == 'nouvel_abonne' && abonneId is int) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ProfilPublicScreen(
+            auteur: AuteurPublication(id: abonneId, nomComplet: 'Membre Maboko'),
+          ),
+        ),
+      );
     }
   }
 
@@ -139,7 +158,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         final n = _notifications![i];
 
         return ListTile(
-          onTap: () => _marquerLue(n),
+          onTap: () => _ouvrir(n),
           tileColor: n.lue ? null : MabokoCouleurs.accent.withValues(alpha: 0.07),
           leading: Container(
             width: 42,
@@ -192,6 +211,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         'course' => Icons.local_taxi_outlined,
         'paiement' => Icons.payments_outlined,
         'avis' => Icons.star_outline_rounded,
+        'nouvel_abonne' => Icons.person_add_alt_1_rounded,
         _ => Icons.notifications_none_rounded,
       };
 
