@@ -5,6 +5,7 @@ import '../../../core/session/role_utilisateur.dart';
 import '../../../core/theme/maboko_theme.dart';
 import '../../../core/widgets/photo_profil.dart';
 import '../../../services/storage_service.dart';
+import '../../boutiques/ui/fiche_boutique_screen.dart';
 import '../data/comptes_repository.dart';
 import 'gerer_comptes_screen.dart';
 import 'nouveau_profil_screen.dart';
@@ -31,8 +32,33 @@ Future<void> ouvrirSelecteurComptes(BuildContext context) async {
       await basculerVersCompte(context, compte);
     case _ChoixAjouter():
       await Navigator.push(context, MaterialPageRoute(builder: (_) => const NouveauProfilScreen()));
+    case _ChoixBoutique():
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const FicheBoutiqueScreen()));
     case _ChoixGerer():
       await Navigator.push(context, MaterialPageRoute(builder: (_) => const GererComptesScreen()));
+  }
+}
+
+/// Bouton « Ma boutique » de l'artisan : ouvre sa boutique si elle existe,
+/// sinon le formulaire de création.
+Future<void> ouvrirMaBoutique(BuildContext context) async {
+  final messager = ScaffoldMessenger.of(context);
+  try {
+    final liste = await const ComptesRepository().lister();
+    if (!context.mounted) return;
+
+    final boutique = liste.boutique;
+    if (boutique != null) {
+      await basculerVersCompte(context, boutique);
+    } else if (liste.peutAjouterBoutique) {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const FicheBoutiqueScreen()));
+    } else {
+      messager.showSnackBar(
+        const SnackBar(content: Text('Seul un compte artisan peut créer une boutique.')),
+      );
+    }
+  } on ApiException catch (e) {
+    messager.showSnackBar(SnackBar(content: Text(e.message), backgroundColor: MabokoCouleurs.danger));
   }
 }
 
@@ -159,6 +185,10 @@ class _ChoixAjouter extends _Choix {
   const _ChoixAjouter();
 }
 
+class _ChoixBoutique extends _Choix {
+  const _ChoixBoutique();
+}
+
 class _ChoixGerer extends _Choix {
   const _ChoixGerer();
 }
@@ -240,6 +270,21 @@ class _FeuilleComptesState extends State<_FeuilleComptes> {
                             style: TextStyle(color: context.texteSecondaireMaboko, fontSize: 12.5),
                           ),
                           onTap: () => Navigator.pop(context, const _ChoixAjouter()),
+                        ),
+                      if (liste.peutAjouterBoutique)
+                        ListTile(
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                          leading: CircleAvatar(
+                            radius: 24,
+                            backgroundColor: MabokoCouleurs.accent.withValues(alpha: 0.16),
+                            child: const Icon(Icons.storefront_rounded, color: MabokoCouleurs.accent),
+                          ),
+                          title: const Text('Créer ma boutique'),
+                          subtitle: Text(
+                            'Vendez vos matériaux, visible de tous après validation',
+                            style: TextStyle(color: context.texteSecondaireMaboko, fontSize: 12.5),
+                          ),
+                          onTap: () => Navigator.pop(context, const _ChoixBoutique()),
                         ),
                     ],
                   ),

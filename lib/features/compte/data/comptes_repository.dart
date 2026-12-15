@@ -62,6 +62,7 @@ class ListeComptes {
     required this.peutAjouter,
     required this.maximum,
     this.archives = const [],
+    this.peutAjouterBoutique = false,
   });
 
   /// Comptes actifs, compte principal en tête.
@@ -71,6 +72,17 @@ class ListeComptes {
 
   /// Limite fixée par le serveur : l'application ne la code nulle part.
   final int maximum;
+
+  /// Un artisan peut ajouter une boutique en plus de ses profils (une seule).
+  final bool peutAjouterBoutique;
+
+  /// Compte Boutique déjà créé, s'il existe.
+  CompteFamille? get boutique {
+    for (final c in comptes) {
+      if (c.role == 'boutique') return c;
+    }
+    return null;
+  }
 }
 
 /// Session ouverte sur un compte : jeton et utilisateur, comme à la connexion.
@@ -119,6 +131,7 @@ class ComptesRepository {
       archives: lire(reponse['archives']),
       peutAjouter: reponse['peutAjouter'] as bool? ?? false,
       maximum: reponse['maximum'] as int? ?? 1,
+      peutAjouterBoutique: reponse['peutAjouterBoutique'] as bool? ?? false,
     );
   }
 

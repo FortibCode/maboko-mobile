@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/maboko_theme.dart';
 import '../../../core/widgets/etats.dart';
+import '../../boutiques/ui/badge_boutique.dart';
+import '../../boutiques/ui/fiche_pratique_boutique.dart';
 import '../../messagerie/data/messagerie_repository.dart';
 import '../../messagerie/ui/conversation_screen.dart';
 import '../data/fil_repository.dart';
@@ -282,7 +284,15 @@ class _ProfilPublicScreenState extends State<ProfilPublicScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          Text(nom, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5)),
+          Row(
+            children: [
+              Flexible(child: Text(nom, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15.5))),
+              if (profil?.boutique != null || widget.auteur.estBoutique) ...[
+                const SizedBox(width: 6),
+                const BadgeBoutique(),
+              ],
+            ],
+          ),
           if (metier != null && metier.isNotEmpty) ...[
             const SizedBox(height: 2),
             Text(
@@ -293,6 +303,10 @@ class _ProfilPublicScreenState extends State<ProfilPublicScreen> {
           if (profil?.bio?.isNotEmpty == true) ...[
             const SizedBox(height: 6),
             Text(profil!.bio!, style: const TextStyle(fontSize: 14, height: 1.4)),
+          ],
+          if (profil?.boutique != null) ...[
+            const SizedBox(height: 12),
+            FichePratiqueBoutique(boutique: profil!.boutique!),
           ],
           if (!_estMoi && widget.auteur.id > 0) ...[
             const SizedBox(height: 14),

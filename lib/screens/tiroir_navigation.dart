@@ -11,6 +11,7 @@ import '../features/demandes/ui/demandes_screen.dart';
 import '../features/messagerie/ui/conversations_screen.dart';
 import '../features/notifications/ui/notifications_screen.dart';
 import '../features/abonnement/ui/abonnement_screen.dart';
+import '../features/boutiques/ui/annuaire_boutiques_screen.dart';
 import '../features/publicite/ui/booster_profil_screen.dart';
 import '../features/identite/ui/verification_identite_screen.dart';
 import '../features/tableau_bord/ui/tableau_bord_artisan_screen.dart';
@@ -30,6 +31,8 @@ class TiroirNavigation extends StatelessWidget {
     required this.nomSecours,
     required this.onDeconnexion,
     required this.estClient,
+    this.estBoutique = false,
+    this.onMaBoutique,
     this.onPhotoModifiee,
     this.onChangerCompte,
   });
@@ -40,6 +43,10 @@ class TiroirNavigation extends StatelessWidget {
   /// Les deux rôles partagent la coquille mais pas leurs destinations : un
   /// artisan n'a que faire de « Mes courses », un client de « Mon portfolio ».
   final bool estClient;
+
+  /// Compte Boutique ouvert : ni demandes ni courses, mais sa fiche.
+  final bool estBoutique;
+  final VoidCallback? onMaBoutique;
 
   final VoidCallback onDeconnexion;
   final VoidCallback? onPhotoModifiee;
@@ -64,13 +71,27 @@ class TiroirNavigation extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 children: [
                   _rubrique(context, 'Mon activité'),
-                  if (estClient) ...[
+                  if (estBoutique) ...[
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.storefront_outlined, color: MabokoCouleurs.secondaire, size: 21),
+                      title: const Text('Ma boutique', style: TextStyle(fontSize: 14)),
+                      onTap: () {
+                        Navigator.pop(context);
+                        onMaBoutique?.call();
+                      },
+                    ),
+                    _lien(context, Icons.store_mall_directory_outlined, 'Boutiques et matériaux',
+                        const AnnuaireBoutiquesScreen()),
+                  ] else if (estClient) ...[
                     _lien(context, Icons.business_outlined, 'Mes demandes & missions',
                         const DemandesScreen(estArtisan: false)),
                     _lien(context, Icons.local_taxi_outlined, 'Mes courses Allô Chauffeur',
                         const HistoriqueCoursesScreen()),
                     _lien(context, Icons.favorite_border_rounded, 'Mes artisans de confiance',
                         const FavorisScreen()),
+                    _lien(context, Icons.storefront_outlined, 'Boutiques et matériaux',
+                        const AnnuaireBoutiquesScreen()),
                   ] else ...[
                     _lien(context, Icons.assignment_outlined, 'Missions reçues',
                         const DemandesScreen(estArtisan: true)),

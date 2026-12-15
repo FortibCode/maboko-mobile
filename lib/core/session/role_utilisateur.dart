@@ -13,6 +13,9 @@ enum RoleMaboko {
   client,
   artisan,
   chauffeur,
+
+  /// Compte Boutique d'un artisan : publie comme un artisan, sans missions.
+  boutique,
   admin;
 
   /// Lit un rôle tel que l'API le renvoie.
@@ -24,6 +27,7 @@ enum RoleMaboko {
 
     if (texte == 'artisan' || texte.startsWith('artisan_')) return RoleMaboko.artisan;
     if (texte == 'chauffeur' || texte.startsWith('chauffeur_')) return RoleMaboko.chauffeur;
+    if (texte == 'boutique') return RoleMaboko.boutique;
     if (texte == 'admin' || texte == 'super_admin') return RoleMaboko.admin;
 
     return RoleMaboko.client;
@@ -32,17 +36,20 @@ enum RoleMaboko {
   bool get estClient => this == RoleMaboko.client;
   bool get estArtisan => this == RoleMaboko.artisan;
   bool get estChauffeur => this == RoleMaboko.chauffeur;
+  bool get estBoutique => this == RoleMaboko.boutique;
 
   /// Valeur attendue par l'API à l'inscription.
   String get pourApi => switch (this) {
         RoleMaboko.artisan => 'artisan',
         RoleMaboko.chauffeur => 'chauffeur',
+        RoleMaboko.boutique => 'boutique',
         _ => 'client',
       };
 
   String get libelle => switch (this) {
         RoleMaboko.artisan => 'Artisan',
         RoleMaboko.chauffeur => 'Chauffeur',
+        RoleMaboko.boutique => 'Boutique',
         RoleMaboko.admin => 'Administration',
         RoleMaboko.client => 'Client',
       };

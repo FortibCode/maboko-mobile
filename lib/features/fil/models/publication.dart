@@ -1,3 +1,5 @@
+import '../../boutiques/models/boutique.dart';
+
 /// Auteur d'une publication ou d'une story.
 class AuteurPublication {
   const AuteurPublication({
@@ -17,6 +19,8 @@ class AuteurPublication {
   final String? avatarUrl;
   final String? metier;
   final String? matricule; // 👈 Ajout du matricule
+
+  bool get estBoutique => role == 'boutique';
 
   factory AuteurPublication.depuisJson(Map<String, dynamic>? json) => AuteurPublication(
         id: json?['id'] as int? ?? 0,
@@ -198,6 +202,7 @@ class ProfilPublic {
     this.estMoi = false,
     this.storyEnLigne = false,
     this.peutEtreSuivi = true,
+    this.boutique,
   });
 
   final int id;
@@ -221,6 +226,9 @@ class ProfilPublic {
 
   /// Seuls les artisans et les boutiques validées peuvent être suivis.
   final bool peutEtreSuivi;
+
+  /// Fiche pratique (horaires, adresse, contact) quand le profil est une boutique.
+  final Boutique? boutique;
 
   AuteurPublication get commeAuteur => AuteurPublication(
         id: id,
@@ -249,6 +257,9 @@ class ProfilPublic {
         estMoi: json['estMoi'] as bool? ?? false,
         storyEnLigne: json['storyEnLigne'] as bool? ?? false,
         peutEtreSuivi: json['peutEtreSuivi'] as bool? ?? true,
+        boutique: json['boutique'] is Map<String, dynamic>
+            ? Boutique.depuisJson(json['boutique'] as Map<String, dynamic>)
+            : null,
       );
 }
 
