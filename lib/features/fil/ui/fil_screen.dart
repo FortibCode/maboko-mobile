@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -51,10 +54,105 @@ class _FilScreenState extends State<FilScreen> {
   String? _erreur;
   DateTime? _horsLigneDepuis;
 
+  // Fil « Pour toi » : une graine par ouverture ou rafraîchissement, puis
+  // les pages suivantes au fil du défilement, comme sur Instagram.
+  final _defilement = ScrollController();
+  final _hasard = Random();
+  int _graine = 0;
+  int _page = 1;
+  bool _derniere = true;
+  bool _suiteEnCours = false;
+
+  // Publications vues, envoyées par lots : elles descendront au prochain
+  // rafraîchissement.
+  final Set<int> _vuesEnvoyees = {};
+  final Set<int> _vuesAEnvoyer = {};
+  Timer? _envoiVues;
+
+  // Bulle « Nouvelles publications ».
+  DateTime _ouvertLe = DateTime.now();
+  int _nouvelles = 0;
+  Timer? _veilleNouveautes;
+
   @override
   void initState() {
     super.initState();
+    _defilement.addListener(_auDefilement);
+    _envoiVues = Timer.periodic(const Duration(seconds: 8), (_) => _envoyerVues());
+    _veilleNouveautes = Timer.periodic(const Duration(seconds: 60), (_) => _verifierNouveautes());
     _charger();
+  }
+
+  @override
+  void dispose() {
+    _envoiVues?.cancel();
+    _veilleNouveautes?.cancel();
+    _envoyerVues();
+    _defilement.dispose();
+    super.dispose();
+  }
+
+  void _auDefilement() {
+    if (_derniere || _suiteEnCours || !_defilement.hasClients) return;
+    if (_defilement.position.extentAfter < 900) _chargerSuite();
+  }
+
+  Future<void> _chargerSuite() async {
+    setState(() => _suiteEnCours = true);
+    try {
+      final page = await _repository.pourToi(graine: _graine, page: _page + 1);
+      if (!mounted) return;
+      final dejaLa = _publications.map((p) => p.id).toSet();
+      setState(() {
+        _publications = [
+          ..._publications,
+          ...page.publications.where((p) => !dejaLa.contains(p.id)),
+        ];
+        _page++;
+        _derniere = page.derniere;
+      });
+    } on ApiException {
+      // La suite se rechargera au prochain défilement.
+    } finally {
+      if (mounted) setState(() => _suiteEnCours = false);
+    }
+  }
+
+  /// Retient qu'une publication a été affichée (au plus une fois).
+  void _marquerVue(int id) {
+    if (id <= 0 || _vuesEnvoyees.contains(id)) return;
+    _vuesAEnvoyer.add(id);
+    if (_vuesAEnvoyer.length >= 15) _envoyerVues();
+  }
+
+  Future<void> _envoyerVues() async {
+    if (_vuesAEnvoyer.isEmpty) return;
+    final lot = _vuesAEnvoyer.take(100).toList();
+    _vuesAEnvoyer.removeAll(lot);
+    _vuesEnvoyees.addAll(lot);
+    try {
+      await _repository.marquerVues(lot);
+    } on ApiException {
+      // Perdues sans gravité : seul le classement du prochain fil en pâtit.
+    }
+  }
+
+  Future<void> _verifierNouveautes() async {
+    if (!mounted || _chargement) return;
+    try {
+      final nombre = await _repository.nouveautes(_ouvertLe);
+      if (mounted && nombre != _nouvelles) setState(() => _nouvelles = nombre);
+    } on ApiException {
+      // Bulle facultative.
+    }
+  }
+
+  /// Toucher la bulle : retour en haut et fil rafraîchi.
+  Future<void> _voirNouveautes() async {
+    if (_defilement.hasClients) {
+      await _defilement.animateTo(0, duration: const Duration(milliseconds: 400), curve: Curves.easeOut);
+    }
+    await _charger();
   }
 
   @override
@@ -82,14 +180,19 @@ class _FilScreenState extends State<FilScreen> {
     setState(() => _erreur = null);
 
     try {
-      final resultats = await Future.wait([
-        _repository.publications(),
+      // Les vues en attente comptent dans le nouveau classement.
+      await _envoyerVues();
+      final graine = _hasard.nextInt(1 << 31);
+      final ouvertLe = DateTime.now();
+      final resultats = await Future.wait<Object>([
+        _repository.pourToi(graine: graine),
         _repository.stories(),
       ]);
 
       if (!mounted) return;
 
-      final publications = resultats[0] as List<Publication>;
+      final premiere = resultats[0] as PageFil;
+      final publications = premiere.publications;
 
       // Facultatif : sans cette liste, seul le cercle vert manque.
       var mesStories = _mesStories;
@@ -109,6 +212,11 @@ class _FilScreenState extends State<FilScreen> {
         _stories = resultats[1] as List<StoryItem>;
         _chargement = false;
         _horsLigneDepuis = null;
+        _graine = graine;
+        _page = 1;
+        _derniere = premiere.derniere;
+        _ouvertLe = ouvertLe;
+        _nouvelles = 0;
       });
 
       await _mettreEnCache(publications);
@@ -461,10 +569,12 @@ class _FilScreenState extends State<FilScreen> {
       return EtatErreur(message: _erreur!, onReessayer: _charger);
     }
 
-    return RefreshIndicator(
+    final fil = RefreshIndicator(
       color: MabokoCouleurs.secondaire,
       onRefresh: _charger,
       child: ListView(
+        controller: _defilement,
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 24),
         children: [
           if (widget.enTete != null) widget.enTete!,
@@ -481,10 +591,73 @@ class _FilScreenState extends State<FilScreen> {
                     'apparaître ici dès qu’ils publient.',
               ),
             )
-          else
-            ..._publications.map(_cartePublication),
+          else ...[
+            ..._publications.map((p) => _SuiviVue(
+                  key: ValueKey('vue-${p.id}'),
+                  onVue: () => _marquerVue(p.id),
+                  child: _cartePublication(p),
+                )),
+            if (_suiteEnCours)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+              )
+            else if (_derniere && _publications.length > 5)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
+                child: Column(
+                  children: [
+                    const Icon(Icons.check_circle_outline_rounded, color: MabokoCouleurs.succes, size: 32),
+                    const SizedBox(height: 6),
+                    const Text('Vous êtes à jour', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Tirez vers le bas pour actualiser le fil.',
+                      style: TextStyle(fontSize: 12.5, color: context.texteSecondaireMaboko),
+                    ),
+                  ],
+                ),
+              ),
+          ],
         ],
       ),
+    );
+
+    return Stack(
+      children: [
+        fil,
+        if (_nouvelles > 0)
+          Positioned(
+            top: 12,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: Material(
+                color: MabokoCouleurs.secondaire,
+                elevation: 4,
+                borderRadius: BorderRadius.circular(22),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(22),
+                  onTap: _voirNouveautes,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.arrow_upward_rounded, size: 16, color: Colors.white),
+                        const SizedBox(width: 6),
+                        Text(
+                          _nouvelles == 1 ? '1 nouvelle publication' : '$_nouvelles nouvelles publications',
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -903,5 +1076,23 @@ class _FilScreenState extends State<FilScreen> {
         ),
       ),
     );
+  }
+}
+
+/// Signale qu'une publication arrive à l'écran. La liste ne construit une
+/// carte qu'à l'approche de la zone visible : c'est ce moment qui compte
+/// comme une vue, pas le simple chargement de la page.
+class _SuiviVue extends StatelessWidget {
+  const _SuiviVue({super.key, required this.onVue, required this.child});
+
+  final VoidCallback onVue;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    // Un onglet caché (IndexedStack) est signalé invisible : rien n'y est vu.
+    // La carte se reconstruit quand l'onglet redevient visible.
+    if (Visibility.of(context)) onVue();
+    return child;
   }
 }

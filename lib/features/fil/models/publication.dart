@@ -310,6 +310,9 @@ class MembreSuivi {
 /// Une page des listes d'abonnés ou d'abonnements.
 typedef PageMembres = ({List<MembreSuivi> membres, bool derniere, int total});
 
+/// Une page du fil « Pour toi ».
+typedef PageFil = ({List<Publication> publications, bool derniere});
+
 /// Commentaire sur une publication.
 class Commentaire {
   const Commentaire({

@@ -25,6 +25,37 @@ class FilRepository {
         .toList();
   }
 
+  /// Une page du fil « Pour toi », classé selon les goûts du membre. La
+  /// [graine] identifie une ouverture ou un rafraîchissement du fil : les
+  /// pages d'une même graine se suivent sans doublon.
+  Future<PageFil> pourToi({required int graine, int page = 1}) async {
+    final reponse = await api.get(
+      '/posts',
+      parametres: {'mode': 'pour_toi', 'graine': '$graine', 'page': '$page'},
+    ) as Map<String, dynamic>;
+    final meta = reponse['meta'] as Map<String, dynamic>? ?? const {};
+
+    return (
+      publications: ((reponse['data'] as List?) ?? [])
+          .map((p) => Publication.depuisJson(p as Map<String, dynamic>))
+          .toList(),
+      derniere: meta['derniere'] as bool? ?? true,
+    );
+  }
+
+  /// Publications vues : elles descendront au prochain rafraîchissement.
+  Future<void> marquerVues(List<int> ids) => api.post('/posts/vues', corps: {'ids': ids});
+
+  /// Nombre de publications parues depuis [depuis], pour la bulle
+  /// « Nouvelles publications ».
+  Future<int> nouveautes(DateTime depuis) async {
+    final reponse = await api.get(
+      '/posts/nouveautes',
+      parametres: {'depuis': depuis.toUtc().toIso8601String()},
+    ) as Map<String, dynamic>;
+    return reponse['nouvelles'] as int? ?? 0;
+  }
+
   Future<bool> basculerEnregistrement(int postId) async {
     final reponse = await api.post('/posts/$postId/enregistrer');
     return reponse['enregistre'] as bool? ?? false;
